@@ -6,6 +6,7 @@
 // water. The lake holds the whole mountain upside down. Over the water, low mist lies in drifting skeins,
 // thickening along the far shore and slowly sliding sideways; now and then a fish rises and a ring spreads.
 // In the near shallows, rounded stones show through the water, and a few reeds stand.
+// Left 2D: a far mountain and its reflection; a 3D terrain at this distance would only look faceted.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, v3, noise } = paint;
 

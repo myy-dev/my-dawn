@@ -6,6 +6,8 @@
 // the canopy. Ferns arch over both banks; big trunks with ridged bark rise into darkness; a fallen log
 // spans the stream. Hundreds of fireflies drift low over the water and among the ferns, each pulsing on
 // and off in its own slow rhythm, some reflected in the still pools.
+// Left 2D: the stream, banks and ferns are laid out along screen curves; a 3D build would mean recomposing
+// the scene, and at night in 6px cells the dark forest reads as it is.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, noise, pathOf } = paint;
 

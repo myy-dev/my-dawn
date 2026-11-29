@@ -4,6 +4,7 @@
 // per 24-second loop, so it lines up with the 24-second ambience. Ported from the HyperFrames scene.
 const W = 1920, H = 1080, horizon = 700, showSeconds = 12, loopSeconds = 24;
 // Every slow motion (stars, shore lights, ripples) turns a whole number of times per show, so the loop is seamless.
+// Left 2D: fireworks and their reflections are all light; there are no objects to build.
 const K = Math.PI * 2 / showSeconds;
 
 function createScene(createCanvas) {

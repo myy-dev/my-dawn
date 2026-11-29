@@ -6,6 +6,7 @@
 // Above, the aurora hangs in great folded curtains — green at their lower hems where they're brightest,
 // fading to violet higher up, made of countless vertical rays — rippling and folding slowly, a pulse of
 // brightness racing along a fold now and then. The snow takes a faint green cast from it. Stars behind.
+// Left 2D: the aurora and the sky are the scene; the cairn and birches are small marks at 6px.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, noise, pathOf } = paint;
 
