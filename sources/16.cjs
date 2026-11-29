@@ -6,100 +6,142 @@
 // scatter of flour, a dough scraper. A pendant lamp hangs low over the bench and lights the crusts; behind
 // it the wall holds wooden peels and baskets, and a small window shows the first grey-blue of morning.
 // Steam rises from the warm bread; a breath of wind from outside stirs the lamp.
+// The room is 3D and rendered every frame: the lamp swings a little on its cord and its light and the
+// loaves' shadows swing with it. The morning in the window and the steam are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, camera, planks } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow } = paint;
+const { THREE, box, cyl, panel, mat } = stage;
 
-const cam = camera({ x: 0, y: 1.5, z: .2, yaw: .05, pitch: .15, focal: 1150, cx: 960, cy: 540 });
-const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
-const BENCH = .9, WALL = 3;
+const VIEW = { x: 0, y: 1.5, z: .2, yaw: .05, pitch: .15, focal: 1150, cx: 960, cy: 540 };
+const BENCH = .9, WALL = 3, HOOK = [0, 3.2, 1.9], DROP = 1.2;
+const WIN = { x0: 1, x1: 1.8, y0: 1.7, y1: 2.5 };
 
-function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
-function vertical(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  stops.forEach(([t, c]) => g.addColorStop(t, c));
-  return g;
-}
-
-function room(ctx, rnd) {
-  ctx.fillStyle = '#2a221e'; ctx.fillRect(0, 0, W, H);
-  paint.masonry(ctx, (u, v) => P([lerp(-3, 3, u), lerp(3.2, BENCH, v), WALL]), rnd, { courses: 32, length: [.012, .022], base: [116, 98, 86], vary: 16, mortar: [92, 80, 72] });
-  // small window
-  const w = [P([1, 2.5, WALL - .01]), P([1.8, 2.5, WALL - .01]), P([1.8, 1.7, WALL - .01]), P([1, 1.7, WALL - .01])];
-  fill(ctx, w, vertical(ctx, w[0][1], w[2][1], [[0, '#4a5a7a'], [1, '#8a94a8']]));
-  ctx.strokeStyle = '#3a2c22'; ctx.lineWidth = 8; pathOf(ctx, w); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo((w[0][0] + w[1][0]) / 2, w[0][1]); ctx.lineTo((w[3][0] + w[2][0]) / 2, w[3][1]); ctx.stroke();
-  // peels and baskets on the wall
-  for (let i = 0; i < 3; i++) {
-    const x = -2.4 + i * .5, top = P([x, 2.9, WALL - .05]), bot = P([x + .05, 1.3, WALL - .05]), k = cam.focal / 3;
-    ctx.strokeStyle = '#8a6a48'; ctx.lineWidth = .05 * k; ctx.beginPath(); ctx.moveTo(...top); ctx.lineTo(...bot); ctx.stroke();
-    fill(ctx, [[bot[0] - .16 * k, bot[1]], [bot[0] + .16 * k, bot[1]], [bot[0] + .14 * k, bot[1] + .5 * k], [bot[0] - .14 * k, bot[1] + .5 * k]], '#a8845a');
+// The back wall of small stone bricks in courses, with the window cut through it, peels and baskets on it.
+function wall(scene, rnd) {
+  panel(scene, [-3.2, WALL], [3.2, WALL], { top: 3.4, thick: .1, holes: [[WIN.x0 + 3.2, WIN.y0, WIN.x1 + 3.2, WIN.y1]] }, mat(0x5c5048, { roughness: 1 }));
+  const spots = [], course = .072;
+  for (let r = 0; r * course < 2.5; r++) {
+    const y = BENCH + r * course;
+    for (let x = -3.2 + (r % 2) * .1 + (rnd() * .05); x < 3.2;) {
+      const len = .16 + rnd() * .14, cx = x + len / 2;
+      if (!(cx > WIN.x0 - .1 && cx < WIN.x1 + .1 && y > WIN.y0 - .1 && y < WIN.y1 + .02)) spots.push([cx, y + course / 2, len]);
+      x += len + .012;
+    }
   }
-  for (let i = 0; i < 3; i++) { const c = P([-.6 + i * .5, 2.4, WALL - .2]), k = cam.focal / 2.8; ctx.fillStyle = '#8a6a40'; ctx.beginPath(); ctx.ellipse(c[0], c[1], .2 * k, .08 * k, 0, 0, Math.PI); ctx.fill(); for (let s = 0; s < 6; s++) { ctx.strokeStyle = 'rgba(40,24,12,.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(c[0] - .2 * k + s * .07 * k, c[1]); ctx.lineTo(c[0] - .18 * k + s * .065 * k, c[1] + .07 * k); ctx.stroke(); } }
+  const bricks = new THREE.InstancedMesh(new THREE.BoxGeometry(1, course - .012, .03), mat(0xffffff, { roughness: .95 }), spots.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
+  spots.forEach(([x, y, len], i) => { m.compose(p.set(x, y, -(WALL - .115)), q, s.set(len, 1, 1)); bricks.setMatrixAt(i, m); bricks.setColorAt(i, c.setHSL(.07 + (rnd() - .5) * .02, .18, .38 + (rnd() - .5) * .08)); });
+  bricks.receiveShadow = true; scene.add(bricks);
+  const frame = mat(0x3a2c22, { roughness: .7 });
+  for (const [x, y, w, h] of [[(WIN.x0 + WIN.x1) / 2, WIN.y1, WIN.x1 - WIN.x0 + .12, .06], [(WIN.x0 + WIN.x1) / 2, WIN.y0 - .06, WIN.x1 - WIN.x0 + .12, .06], [WIN.x0 - .03, WIN.y0, .06, WIN.y1 - WIN.y0], [WIN.x1 + .03, WIN.y0, .06, WIN.y1 - WIN.y0], [(WIN.x0 + WIN.x1) / 2, WIN.y0, .035, WIN.y1 - WIN.y0]]) box(scene, [x, y, WALL - .14], [w, h, .06], frame);
+  // three wooden peels hanging by their handles, leaning a little
+  const wood = mat(0xa8845a, { roughness: .8 });
+  for (let i = 0; i < 3; i++) {
+    const x = -2.4 + i * .5, g = new THREE.Group();
+    cyl(g, [0, -1.1, 0], { r: .022, h: 1.1, seg: 8 }, wood);
+    box(g, [0, -1.62, 0], [.32, .52, .015], wood);
+    g.position.set(x, 2.9, -(WALL - .1)); g.rotation.z = .03 * (i - 1);
+    g.traverse(o => { o.castShadow = o.receiveShadow = true; });
+    scene.add(g);
+  }
+  // baskets on a high shelf
+  box(scene, [-.1, 2.28, WALL - .2], [1.7, .03, .3], mat(0x5a4230));
+  for (let i = 0; i < 3; i++) cyl(scene, [-.6 + i * .5, 2.31, WALL - .2], { r: .13, rTop: .2, h: .14, seg: 20, open: true }, mat(0x8a6a40, { roughness: 1, side: THREE.DoubleSide }));
 }
 
-function bench(ctx, rnd) {
-  const top = [P([-2.6, BENCH, 1.1]), P([2.6, BENCH, 1.1]), P([2.6, BENCH, 2.6]), P([-2.6, BENCH, 2.6])];
-  planks(ctx, [top[3], top[2], top[1], top[0]], rnd, { along: 'v', width: [.05, .08], base: [150, 110, 72], vary: 22, streaks: 2 });
-  // knife scars and flour dust
-  for (let i = 0; i < 60; i++) { const a = P([lerp(-2.4, 2.4, rnd()), BENCH, lerp(1.2, 2.5, rnd())]); ctx.strokeStyle = 'rgba(60,40,24,.4)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(a[0] + (rnd() - .5) * 60, a[1] + (rnd() - .5) * 8); ctx.stroke(); }
-  for (let i = 0; i < 40; i++) glow(ctx, ...P([lerp(-2, 2, rnd()), BENCH, lerp(1.2, 2.4, rnd())]), 30 + rnd() * 60, 8 + rnd() * 14, '236,230,214', .25);
-  fill(ctx, [top[0], top[1], P([2.6, BENCH - .08, 1.1]), P([-2.6, BENCH - .08, 1.1])], '#5a3e28');
+// The long bench of planks, its front edge, legs; flour dusted over it, a linen cloth, the scraper.
+function bench(scene, rnd) {
+  for (let z = 1.1, n = 0; z < 2.6; n++) {
+    const w = .1 + rnd() * .06;
+    box(scene, [0, BENCH - .06, z + w / 2], [5.2, .06, w - .004], mat(new THREE.Color().setHSL(.075, .42, .34 + (rnd() - .5) * .07), { roughness: .75 }));
+    z += w;
+  }
+  box(scene, [0, BENCH - .14, 1.12], [5.2, .08, .04], mat(0x5a3e28));
+  for (const x of [-2.4, 2.4]) for (const z of [1.2, 2.5]) box(scene, [x, 0, z], [.1, BENCH - .14, .1], mat(0x4a3220));
+  for (let i = 0; i < 40; i++) { const x = lerp(-2, 2, rnd()), z = lerp(1.2, 2.4, rnd()), r = .05 + rnd() * .12; cyl(scene, [x, BENCH, z], { r, h: .001, seg: 14 }, mat(0xece6d6, { roughness: 1, transparent: true, opacity: .35 }), { cast: false }); }
+  box(scene, [-2.05, BENCH, 1.52], [.7, .006, .5], mat(0xe4dccc, { roughness: 1 }), { rot: [0, .08, 0] });
+  box(scene, [2.05, BENCH, 1.36], [.3, .004, .12], mat(0x9aa0a8, { metalness: .8, roughness: .3 }));
 }
 
-// Wire racks with loaves.
-function rack(ctx, x0, x1, z0, z1) {
-  const h = BENCH + .06;
-  for (let i = 0; i <= 10; i++) { const x = lerp(x0, x1, i / 10); ctx.strokeStyle = 'rgba(60,60,64,.9)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(...P([x, h, z0])); ctx.lineTo(...P([x, h, z1])); ctx.stroke(); }
-  for (let i = 0; i <= 6; i++) { const z = lerp(z0, z1, i / 6); ctx.beginPath(); ctx.moveTo(...P([x0, h, z])); ctx.lineTo(...P([x1, h, z])); ctx.stroke(); }
+// A wire cooling rack on little feet.
+function rack(scene, x0, x1, z0, z1) {
+  const wire = mat(0x3c3c40, { metalness: .7, roughness: .4 }), h = BENCH + .05;
+  for (let i = 0; i <= 10; i++) cyl(scene, [lerp(x0, x1, i / 10), h, z0], { r: .004, h: z1 - z0, seg: 5 }, wire, { rot: [Math.PI / 2, 0, 0], cast: true });
+  for (let i = 0; i <= 6; i++) cyl(scene, [x0, h + .004, lerp(z0, z1, i / 6)], { r: .004, h: x1 - x0, seg: 5 }, wire, { rot: [0, 0, -Math.PI / 2] });
+  for (const x of [x0, x1]) for (const z of [z0, z1]) cyl(scene, [x, BENCH, z], { r: .006, h: .05, seg: 5 }, wire);
 }
-function boule(ctx, rnd, at, r) {
-  const c = P(at), k = cam.focal / cam.project(at)[2], rx = r * k, ry = r * .75 * k;
-  const g = ctx.createRadialGradient(c[0] - rx * .3, c[1] - ry * .6, rx * .1, c[0], c[1] - ry * .3, rx * 1.1);
-  g.addColorStop(0, '#e4a860'); g.addColorStop(.5, '#a86428'); g.addColorStop(1, '#5a2e14');
-  ctx.fillStyle = 'rgba(20,12,8,.45)'; ctx.beginPath(); ctx.ellipse(c[0] + rx * .15, c[1] + ry * .02, rx * 1.05, ry * .22, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(c[0] - rx, c[1] - ry * .25); ctx.bezierCurveTo(c[0] - rx * 1.02, c[1] - ry * 1.35, c[0] + rx * 1.02, c[1] - ry * 1.35, c[0] + rx, c[1] - ry * .25); ctx.bezierCurveTo(c[0] + rx * .95, c[1] + ry * .08, c[0] - rx * .95, c[1] + ry * .08, c[0] - rx, c[1] - ry * .25); ctx.fill();
-  ctx.fillStyle = 'rgba(60,24,8,.35)'; ctx.beginPath(); ctx.ellipse(c[0] + rx * .25, c[1] - ry * .2, rx * .7, ry * .25, 0, 0, TAU); ctx.fill();
-  // flour and the scored ears
-  glow(ctx, c[0], c[1] - ry * .9, rx * .6, ry * .3, '240,234,220', .5);
-  for (let s = 0; s < 3; s++) { const off = (s - 1) * rx * .35; ctx.strokeStyle = '#f0d4a0'; ctx.lineWidth = Math.max(1.5, rx * .05); ctx.beginPath(); ctx.moveTo(c[0] + off - rx * .3, c[1] - ry * .95); ctx.quadraticCurveTo(c[0] + off, c[1] - ry * 1.15, c[0] + off + rx * .3, c[1] - ry * .95); ctx.stroke(); }
-  return [c[0], c[1] - ry];
+
+// A round boule: a domed crust, darker at the base, flour on the crown and three pale scored ears.
+function boule(scene, rnd, [x, y, z], r) {
+  const crust = mat(0xa86428, { roughness: .8 }), profile = [];
+  for (let i = 0; i <= 12; i++) { const a = i / 12 * Math.PI / 2; profile.push(new THREE.Vector2(Math.cos(a) * r, Math.sin(a) * r * .72)); }
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(new THREE.LatheGeometry(profile, 36), crust));
+  const flour = new THREE.Mesh(new THREE.SphereGeometry(r * .7, 24, 8, 0, TAU, 0, Math.PI / 5), mat(0xf0e6d4, { roughness: 1, transparent: true, opacity: .7 }));
+  flour.position.y = r * .72 - r * .7; g.add(flour);
+  for (let s = 0; s < 3; s++) { const ear = new THREE.Mesh(new THREE.BoxGeometry(r * .7, r * .04, r * .08), mat(0xf0d4a0, { roughness: .7 })); ear.position.set((s - 1) * r * .32, r * .7, 0); ear.rotation.set(0, .5 + (rnd() - .5) * .2, .12); g.add(ear); }
+  g.traverse(o => { o.castShadow = o.receiveShadow = true; });
+  scene.add(stage.at(g, x, y, z));
+  return [x, y + r * .72, z];
 }
-function baguette(ctx, a, b, r) {
-  const pa = P(a), pb = P(b), k = cam.focal / cam.project(a)[2];
-  ctx.strokeStyle = '#a86428'; ctx.lineWidth = r * 2 * k; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...pa); ctx.lineTo(...pb); ctx.stroke();
-  ctx.strokeStyle = '#d89a58'; ctx.lineWidth = r * k; ctx.beginPath(); ctx.moveTo(pa[0], pa[1] - r * .5 * k); ctx.lineTo(pb[0], pb[1] - r * .5 * k); ctx.stroke();
-  for (let s = 0; s < 6; s++) { const t = (s + .5) / 6, x = lerp(pa[0], pb[0], t), y = lerp(pa[1], pb[1], t) - r * .6 * k; ctx.strokeStyle = '#f0cc90'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x - r * .5 * k, y + 3); ctx.lineTo(x + r * .5 * k, y - 3); ctx.stroke(); }
+
+// The baguette: a long rounded loaf with slanted pale cuts.
+function baguette(scene, [x0, y, z0], [x1, , z1], r) {
+  const len = Math.hypot(x1 - x0, z1 - z0), g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CapsuleGeometry(r, len - 2 * r, 8, 20), mat(0xb06a2c, { roughness: .75 }));
+  body.rotation.z = Math.PI / 2; body.scale.set(.8, 1, 1); g.add(body);
+  for (let s = 0; s < 6; s++) { const cut = new THREE.Mesh(new THREE.BoxGeometry(r * 1.4, r * .1, r * .35), mat(0xf0cc90, { roughness: .7 })); cut.position.set(-len / 2 + (s + .75) * len / 6.5, r * .78, 0); cut.rotation.y = .7; g.add(cut); }
+  g.position.set((x0 + x1) / 2, y + r * .8, -(z0 + z1) / 2); g.rotation.y = Math.atan2(z1 - z0, x1 - x0);
+  g.traverse(o => { o.castShadow = o.receiveShadow = true; });
+  scene.add(g);
+}
+
+// The pendant lamp: cord from the hook, an enamel cone shade, a bright bulb, and its light; it hangs from a
+// pivot at the hook so a small turn about the hook swings the whole thing.
+function pendant(scene) {
+  const pivot = new THREE.Group(); pivot.position.set(HOOK[0], HOOK[1], -HOOK[2]); scene.add(pivot);
+  cyl(pivot, [0, -DROP, 0], { r: .006, h: DROP - .12, seg: 6 }, mat(0x141010));
+  cyl(pivot, [0, -DROP - .12, 0], { r: .3, rTop: .05, h: .24, seg: 32, open: true }, mat(0x3a2e26, { roughness: .5, metalness: .2, side: THREE.DoubleSide }));
+  pivot.add(stage.at(new THREE.Mesh(new THREE.SphereGeometry(.05, 16, 10), new THREE.MeshBasicMaterial({ color: 0xffe8c0 })), 0, -DROP - .08, 0, { cast: false }));
+  const light = new THREE.SpotLight(0xffd8a0, 6, 0, 1.05, .8, 2);
+  light.position.set(0, -DROP - .1, 0); light.target.position.set(0, -DROP - 2, 0);
+  light.castShadow = true; light.shadow.mapSize.set(1024, 1024); light.shadow.bias = -.0005; light.shadow.radius = 3;
+  pivot.add(light, light.target);
+  const fill = new THREE.PointLight(0xffd0a0, .6, 6, 2); fill.position.set(0, -DROP - .05, 0); pivot.add(fill);
+  return pivot;
 }
 
 function createScene(createCanvas) {
   const make = createCanvas;
   const rnd = paint.seeded(16011);
-  const plate = make(W, H), ctx = plate.getContext('2d');
-  room(ctx, rnd);
-  bench(ctx, rnd);
-  rack(ctx, -1.6, .2, 1.5, 2.3); rack(ctx, .5, 1.9, 1.4, 2.2);
-  const tops = [boule(ctx, rnd, [-1.2, BENCH + .06, 2], .3), boule(ctx, rnd, [-.35, BENCH + .06, 1.85], .26), boule(ctx, rnd, [1.2, BENCH + .06, 1.95], .32)];
-  baguette(ctx, [.4, BENCH + .1, 1.5], [1.9, BENCH + .1, 1.42], .07);
-  // linen cloth and the dough scraper
-  fill(ctx, [P([-2.4, BENCH + .005, 1.3]), P([-1.7, BENCH + .005, 1.25]), P([-1.6, BENCH + .005, 1.7]), P([-2.35, BENCH + .005, 1.8])], '#e4dccc');
-  fill(ctx, [P([1.9, BENCH + .01, 1.3]), P([2.2, BENCH + .01, 1.3]), P([2.2, BENCH + .01, 1.42]), P([1.9, BENCH + .01, 1.42])], '#9aa0a8');
-  paint.applyTexture(ctx, make, 1601, .32, 0, 0, W, H, true);
-  const lamp = P([0, 2.0, 1.9]);
-  paint.lighting(make, { ambient: [.5, .5, .6], lights: [paint.LIGHT.hood(lamp[0], lamp[1] + 30, 1.1, 800, 640)] })(ctx);
-  const hook = P([0, 3.2, 1.9]);
+  const scene = new THREE.Scene();
+  stage.lights(scene, { sky: 0x4a5068, ground: 0x2a221e, hemi: .45, moon: { color: 0x9aaad0, intensity: .6, from: [2, 3, 8], to: [0, BENCH, 1.8], span: 4 } });
+  wall(scene, rnd);
+  bench(scene, rnd);
+  rack(scene, -1.6, .2, 1.5, 2.3); rack(scene, .5, 1.9, 1.4, 2.2);
+  const tops = [boule(scene, rnd, [-1.2, BENCH + .055, 2], .3), boule(scene, rnd, [-.35, BENCH + .055, 1.85], .26), boule(scene, rnd, [1.2, BENCH + .055, 1.95], .32)];
+  baguette(scene, [.5, BENCH + .055, 1.6], [1.85, BENCH + .055, 1.52], .065);
+  const lamp = pendant(scene);
+  const cam = stage.camera(VIEW);
+  const steamAt = tops.map(t => stage.toScreen(cam, t));
+  // the morning in the window, under the room
+  const [wx0, wy0] = stage.toScreen(cam, [WIN.x0, WIN.y1, WALL]), [wx1, wy1] = stage.toScreen(cam, [WIN.x1, WIN.y0, WALL]);
+  const sky = make(W, H), sc = sky.getContext('2d'), g = sc.createLinearGradient(0, wy0, 0, wy1);
+  g.addColorStop(0, '#4a5a7a'); g.addColorStop(1, '#8a94a8'); sc.fillStyle = g; sc.fillRect(wx0 - 20, wy0 - 20, wx1 - wx0 + 40, wy1 - wy0 + 40);
+  const room = make(W, H);
 
   return (target, input) => {
     const phase = input - Math.floor(input);
-    target.drawImage(plate, 0, 0);
-    for (const t0 of tops) for (let i = 0; i < 4; i++) {
-      const t = (phase * 2 + i / 4 + t0[0] * .001) % 1;
-      glow(target, t0[0] + Math.sin(t * 6 + i) * 16 * t, t0[1] - t * 220, 10 + t * 30, 8 + t * 22, '240,236,230', .2 * (1 - t));
+    lamp.rotation.z = .025 * Math.sin(TAU * phase * 2);
+    stage.render(make, scene, cam, { exposure: 1.15, into: room });
+    target.drawImage(sky, 0, 0);
+    target.drawImage(room, 0, 0);
+    for (const [sx, sy] of steamAt) for (let i = 0; i < 4; i++) {
+      const t = (phase * 2 + i / 4 + sx * .001) % 1, a = .2 * (1 - t);
+      if (a < .002) continue;
+      glow(target, sx + Math.sin(t * 6 + i) * 16 * t, sy - t * 220, 10 + t * 30, 8 + t * 22, '240,236,230', a);
     }
-    const sw = .025 * Math.sin(TAU * phase * 2), lx = hook[0] + Math.sin(sw) * (lamp[1] - hook[1]), ly = hook[1] + Math.cos(sw) * (lamp[1] - hook[1]);
-    target.strokeStyle = '#141010'; target.lineWidth = 2; target.beginPath(); target.moveTo(...hook); target.lineTo(lx, ly - 30); target.stroke();
-    fill(target, [[lx - 22, ly - 34], [lx + 22, ly - 34], [lx + 90, ly + 6], [lx - 90, ly + 6]], '#3a2e26');
-    target.fillStyle = '#ffe0a8'; target.beginPath(); target.ellipse(lx, ly + 6, 88, 12, 0, 0, TAU); target.fill();
-    glow(target, lx, ly + 10, 160, 80, '255,210,150', .4);
   };
 }
 

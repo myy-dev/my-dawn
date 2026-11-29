@@ -6,123 +6,124 @@
 // record spins under them; the paper label with its print goes round. The tonearm rests in the groove,
 // rising and falling a hair with the record's warp. Beside it a stack of sleeves leans, a glass of water,
 // a small lamp with a fabric shade; behind, the window's blinds let in thin blue bars of early light.
+// Everything is 3D and rendered each frame (the record turns, the arm rides the warp); the label is a
+// painted texture on the disc. The groove sheen, the dawn behind the blinds and the dust are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, glow, pathOf, shade, planks } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, glow } = paint;
+const { THREE, box, cyl, panel, mat } = stage;
 
-function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
-function vertical(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  stops.forEach(([t, c]) => g.addColorStop(t, c));
-  return g;
-}
+const VIEW = { x: -.02, y: 1.25, z: .2, yaw: 0, pitch: .5, focal: 1500, cx: 960, cy: 600 };
+const TOP = .6, REC = [-.03, TOP + .085, 1.0], R = .15;                // sideboard top; record centre and radius
 
-// The view is tilted: circles on the deck are ellipses squashed by SQ.
-const SQ = .52, REC = { x: 860, y: 640, r: 380 };
-
-function room(ctx, rnd) {
-  ctx.fillStyle = vertical(ctx, 0, 380, [[0, '#1a1c26'], [1, '#262630']]); ctx.fillRect(0, 0, W, 380);
-  // blinds: horizontal slats with blue light between them
-  for (let i = 0; i < 18; i++) {
-    const y = 10 + i * 20;
-    ctx.fillStyle = `rgba(110,140,190,${.2 + .1 * Math.sin(i * .7)})`; ctx.fillRect(1180, y, 640, 5);
-    ctx.fillStyle = '#20222c'; ctx.fillRect(1180, y + 5, 640, 15);
-  }
-  glow(ctx, 1500, 200, 500, 200, '110,140,190', .2);
-  // the sideboard top in teak, seen steeply
-  fill(ctx, [[0, 330], [W, 330], [W, H], [0, H]], '#2a1c14');
-  planks(ctx, [[0, 340], [W, 340], [W, H], [0, H]], rnd, { along: 'u', width: [.12, .16], base: [120, 72, 42], vary: 16, streaks: 3 });
-  fill(ctx, [[0, 330], [W, 330], [W, 344], [0, 344]], '#4a3020');
-}
-
-function plinth(ctx) {
-  // the turntable's wooden plinth with a bevelled edge, and its platter's shadow
-  const x0 = 380, x1 = 1460, y0 = 380, y1 = 1000;
-  fill(ctx, [[x0 + 10, y1 + 30], [x1 + 30, y1 + 30], [x1 + 30, y0 + 40], [x0 + 10, y0 + 40]], 'rgba(0,0,0,.45)');
-  fill(ctx, [[x0, y1], [x1, y1], [x1, y1 + 36], [x0, y1 + 36]], '#5a3a22');
-  fill(ctx, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], vertical(ctx, y0, y1, [[0, '#8a5a34'], [1, '#6a4428']]));
-  fill(ctx, [[x0 + 14, y0 + 10], [x1 - 14, y0 + 10], [x1 - 14, y1 - 10], [x0 + 14, y1 - 10]], '#262224');
-  // the platter rim
-  ctx.fillStyle = '#5a5a5e'; ctx.beginPath(); ctx.ellipse(REC.x, REC.y + 12, REC.r + 14, (REC.r + 14) * SQ, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = '#8a8a8e'; ctx.beginPath(); ctx.ellipse(REC.x, REC.y, REC.r + 14, (REC.r + 14) * SQ, 0, 0, TAU); ctx.fill();
-  // knobs and the speed buttons
-  for (const [x, c] of [[1340, '#c8c4bc'], [1390, '#c8c4bc']]) { ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(x, 940, 18, 10, 0, 0, TAU); ctx.fill(); }
-  ctx.fillStyle = '#d86a3a'; ctx.beginPath(); ctx.ellipse(470, 950, 6, 4, 0, 0, TAU); ctx.fill();
-}
-
-function sideThings(ctx, rnd) {
-  // sleeves leaning on the left, a glass on the right, the lamp's base behind
-  for (let i = 0; i < 5; i++) {
-    const x = 60 + i * 26, top = 160 + i * 10;
-    const c = [[180, 60, 50], [40, 80, 120], [200, 180, 140], [60, 60, 60], [120, 140, 90]][i];
-    fill(ctx, [[x, 760], [x + 260, 760], [x + 300, top], [x + 40, top]], shade(c, -i * 6, .9));
-    ctx.fillStyle = 'rgba(255,255,255,.08)'; ctx.fillRect(x + 80, top + 80, 120, 120);
-  }
-  const gx = 1640, gy = 760;
-  fill(ctx, [[gx - 60, gy - 220], [gx + 60, gy - 220], [gx + 50, gy], [gx - 50, gy]], 'rgba(200,210,220,.18)');
-  fill(ctx, [[gx - 54, gy - 120], [gx + 54, gy - 120], [gx + 50, gy], [gx - 50, gy]], 'rgba(160,180,200,.2)');
-  ctx.strokeStyle = 'rgba(230,236,240,.45)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(gx, gy - 220, 60, 14, 0, 0, TAU); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(gx - 40, gy - 200); ctx.lineTo(gx - 36, gy - 20); ctx.stroke();
-  // lamp: a fabric drum shade at the top right, glowing
-  fill(ctx, [[1500, 0], [1780, 0], [1820, 150], [1460, 150]], vertical(ctx, 0, 150, [[0, '#d8b080'], [1, '#f0d0a0']]));
-  ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(1640, 150); ctx.lineTo(1640, 330); ctx.stroke();
-}
-
-function makeRecord(make, rnd) {
-  // a flat (unsquashed) record image, rotated each frame then squashed
-  const s = REC.r * 2 + 4, c = make(s, s), x = c.getContext('2d'), o = s / 2;
-  x.fillStyle = '#0e0e10'; x.beginPath(); x.arc(o, o, REC.r, 0, TAU); x.fill();
-  for (let r = REC.r * .38; r < REC.r - 6; r += 2.2) { x.strokeStyle = `rgba(${40 + rnd() * 30},${40 + rnd() * 30},${44 + rnd() * 30},.5)`; x.lineWidth = 1; x.beginPath(); x.arc(o, o, r, 0, TAU); x.stroke(); }
-  for (const r of [REC.r * .55, REC.r * .72, REC.r * .86]) { x.strokeStyle = '#060608'; x.lineWidth = 3; x.beginPath(); x.arc(o, o, r, 0, TAU); x.stroke(); }
-  // label: a cream paper disc with a red band, print and a logo
-  x.fillStyle = '#e4d6b4'; x.beginPath(); x.arc(o, o, REC.r * .34, 0, TAU); x.fill();
-  x.fillStyle = '#b83a2e'; x.beginPath(); x.arc(o, o, REC.r * .34, -1.1, .4); x.arc(o, o, REC.r * .2, .4, -1.1, true); x.fill();
-  x.fillStyle = '#2a2420'; for (let l = 0; l < 4; l++) x.fillRect(o - 50 + l * 6, o + 30 + l * 12, 90 - l * 14, 4);
-  x.font = 'bold 22px serif'; x.textAlign = 'center'; x.fillText('SIDE B', o, o - 40);
-  x.fillStyle = '#c8c4bc'; x.beginPath(); x.arc(o, o, 7, 0, TAU); x.fill();
+// The record's face: grooves in rings, a few darker bands between tracks, a cream label with a red band.
+function recordFace(make, rnd) {
+  const s = 512, c = make(s, s), x = c.getContext('2d'), o = s / 2, r = s / 2;
+  x.fillStyle = '#0e0e10'; x.fillRect(0, 0, s, s);
+  for (let q = r * .38; q < r - 4; q += 1.6) { x.strokeStyle = `rgba(${40 + rnd() * 30},${40 + rnd() * 30},${44 + rnd() * 30},.5)`; x.lineWidth = 1; x.beginPath(); x.arc(o, o, q, 0, TAU); x.stroke(); }
+  for (const q of [r * .55, r * .72, r * .86]) { x.strokeStyle = '#060608'; x.lineWidth = 3; x.beginPath(); x.arc(o, o, q, 0, TAU); x.stroke(); }
+  x.fillStyle = '#e4d6b4'; x.beginPath(); x.arc(o, o, r * .34, 0, TAU); x.fill();
+  x.fillStyle = '#b83a2e'; x.beginPath(); x.arc(o, o, r * .34, -1.1, .4); x.arc(o, o, r * .2, .4, -1.1, true); x.fill();
+  x.fillStyle = '#2a2420'; for (let l = 0; l < 4; l++) x.fillRect(o - 34 + l * 4, o + 20 + l * 8, 60 - l * 9, 3);
+  x.font = 'bold 15px serif'; x.textAlign = 'center'; x.fillText('SIDE B', o, o - 26);
+  x.fillStyle = '#c8c4bc'; x.beginPath(); x.arc(o, o, 5, 0, TAU); x.fill();
   return c;
+}
+
+// The room behind: a teak sideboard top in planks, the wall, the window with its blinds.
+function room(scene, rnd) {
+  for (let z = .1, i = 0; z < 1.6; i++) { const w = .12 + rnd() * .04; box(scene, [0, TOP - .04, z + w / 2], [3, .04, w - .003], mat(new THREE.Color().setHSL(.06, .5, .26 + (rnd() - .5) * .05), { roughness: .5 })); z += w; }
+  panel(scene, [-1.6, 1.62], [1.6, 1.62], { bottom: TOP, top: 2.4, holes: [[1.75, .95, 2.7, 1.8]] }, mat(0x2a2a34, { roughness: 1 }));
+  for (let i = 0; i < 22; i++) box(scene, [.62, .95 + i * .04, 1.58], [.98, .022, .03], mat(0x30323c, { roughness: .8 }), { rot: [.6, 0, 0] });
+}
+
+// The deck: a teak plinth with a dark top panel, the aluminium platter, knobs and a little speed lamp.
+function deck(scene) {
+  box(scene, [-.0, TOP, 1.0], [.5, .06, .38], mat(0x7a4e2c, { roughness: .75 }));
+  box(scene, [-.0, TOP + .06, 1.0], [.47, .004, .35], mat(0x262224, { roughness: .85 }));
+  cyl(scene, [REC[0], TOP + .064, REC[2]], { r: R + .01, h: .018, seg: 64 }, mat(0x9a9a9e, { metalness: .9, roughness: .3 }));
+  for (const x of [.17, .2]) cyl(scene, [x, TOP + .064, .86], { r: .012, h: .012, seg: 16 }, mat(0xc8c4bc, { metalness: .2, roughness: .6 }));
+  cyl(scene, [-.2, TOP + .064, .85], { r: .004, h: .003, seg: 10 }, new THREE.MeshBasicMaterial({ color: 0xff8a4a }), { cast: false });
+}
+
+// The tonearm on its pivot at the right rear: an S-curved silver tube out to a dark headshell in the groove.
+function tonearm(scene) {
+  const base = [REC[0] + .2, TOP + .064, REC[2] + .12];
+  cyl(scene, base, { r: .025, h: .025, seg: 24 }, mat(0x9a9a9e, { metalness: .8, roughness: .35 }));
+  const pivot = new THREE.Group(); pivot.position.set(base[0], base[1] + .04, -base[2]); scene.add(pivot);
+  cyl(pivot, [0, -.02, 0], { r: .008, h: .03, seg: 10 }, mat(0x6a6a6e, { metalness: .8, roughness: .3 }));
+  box(pivot, [.035, -.008, -.02], [.03, .03, .03], mat(0x3a3a3e, { metalness: .6, roughness: .4 }));          // counterweight
+  const head = [REC[0] + .075 - base[0], REC[1] + .012 - base[1] - .04, -(REC[2] - .095 - base[2])];
+  const tube = new THREE.CubicBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(-.03, 0, .1), new THREE.Vector3(head[0] + .05, head[1] * .5, head[2] - .04), new THREE.Vector3(head[0], head[1], head[2]));
+  const arm = new THREE.Mesh(new THREE.TubeGeometry(tube, 32, .0045, 8), mat(0xd0d0d4, { metalness: .9, roughness: .25 }));
+  arm.castShadow = true; pivot.add(arm);
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(.028, .01, .045), mat(0x2a2a2e, { roughness: .5 }));
+  shell.position.set(head[0], head[1] - .004, head[2]); shell.rotation.y = .5; shell.castShadow = true; pivot.add(shell);
+  return pivot;
+}
+
+// Sleeves leaning against the wall on the left, a glass of water on the right, the lamp's drum shade above.
+function things(scene, rnd) {
+  const tints = [0xb43c32, 0x28507a, 0xc8b48c, 0x3c3c3c, 0x788c5a];
+  for (let i = 0; i < 5; i++) {
+    const g = new THREE.Group();
+    box(g, [0, 0, 0], [.31, .31, .004], mat(tints[i], { roughness: .7 }));
+    box(g, [.02, .12, -.003], [.12, .12, .001], mat(0xf4ecdc, { roughness: .7, transparent: true, opacity: .15 }), { cast: false });
+    g.position.set(-.62 + i * .025, TOP, -(1.45 - i * .02)); g.rotation.x = .22 + i * .02;
+    g.traverse(o => { o.castShadow = o.receiveShadow = true; });
+    scene.add(g);
+  }
+  const glass = mat(0xdce6f0, { roughness: .05, transparent: true, opacity: .22, side: THREE.DoubleSide });
+  cyl(scene, [.42, TOP, .9], { r: .035, rTop: .04, h: .12, seg: 28, open: true }, glass, { cast: false });
+  cyl(scene, [.42, TOP + .002, .9], { r: .033, rTop: .036, h: .065, seg: 28 }, mat(0xa8c0d8, { roughness: .05, transparent: true, opacity: .35 }), { cast: false });
+  // the lamp: a pale fabric drum on a dark stem, lit from inside
+  cyl(scene, [.42, TOP, 1.42], { r: .07, h: .02, seg: 24 }, mat(0x2a2a2a));
+  cyl(scene, [.42, TOP + .02, 1.42], { r: .008, h: .45, seg: 8 }, mat(0x3a2a1a));
+  cyl(scene, [.42, TOP + .42, 1.42], { r: .16, rTop: .13, h: .2, seg: 32, open: true }, mat(0xf0d0a0, { roughness: 1, side: THREE.DoubleSide, emissive: 0xc08a50, emissiveIntensity: .9 }), { cast: false });
+  stage.lamp(scene, [.42, TOP + .5, 1.42], { color: 0xffc890, intensity: 1.4, distance: 4, decay: 1.6 }).castShadow = true;
 }
 
 function createScene(createCanvas) {
   const make = createCanvas;
   const rnd = paint.seeded(17011);
-  const plate = make(W, H), ctx = plate.getContext('2d');
-  room(ctx, rnd);
-  plinth(ctx);
-  sideThings(ctx, rnd);
-  paint.applyTexture(ctx, make, 1701, .3, 0, 0, W, H, true);
-  paint.lighting(make, { ambient: [.46, .48, .6], lights: [paint.LIGHT.lamp(1640, 160, .9, 1100, 700, [1.15, .95, .78])] })(ctx);
-  const disc = makeRecord(make, rnd);
-  const over = make(W, H), oc = over.getContext('2d');
-  // tonearm: a pivot base at the right rear, an S-curved arm, a headshell on the record
-  const pivot = [1300, 470], head = [1060, 760];
-  oc.fillStyle = '#9a9a9e'; oc.beginPath(); oc.ellipse(pivot[0], pivot[1], 56, 30, 0, 0, TAU); oc.fill();
-  oc.fillStyle = '#5a5a5e'; oc.beginPath(); oc.ellipse(pivot[0] + 40, pivot[1] - 40, 28, 18, 0, 0, TAU); oc.fill();
+  const scene = new THREE.Scene();
+  stage.lights(scene, { sky: 0x4a5070, ground: 0x2a1c14, hemi: .55, moon: { color: 0x8aa0d0, intensity: .5, from: [.6, 1.6, 3.5], to: [0, TOP, 1], span: 1.5, far: 10 } });
+  room(scene, rnd);
+  deck(scene);
+  const face = new THREE.CanvasTexture(recordFace(make, rnd)); face.colorSpace = THREE.SRGBColorSpace;
+  const vinyl = mat(0x101012, { roughness: .35 });
+  const disc = cyl(scene, [REC[0], REC[1] - .003, REC[2]], { r: R, h: .003, seg: 96 }, [vinyl, new THREE.MeshStandardMaterial({ map: face, roughness: .4 }), vinyl]);
+  const arm = tonearm(scene);
+  things(scene, rnd);
+  const cam = stage.camera(VIEW);
+  const centre = stage.toScreen(cam, REC), rim = stage.toScreen(cam, [REC[0] + R, REC[1], REC[2]]), far = stage.toScreen(cam, [REC[0], REC[1], REC[2] + R]);
+  const rx = rim[0] - centre[0], ry = centre[1] - far[1];
+  const led = stage.toScreen(cam, [-.2, TOP + .068, .85]), shade = stage.toScreen(cam, [.42, TOP + .52, 1.42]);
+  // the dawn behind the blinds, under the room
+  const back = make(W, H), bc = back.getContext('2d');
+  const [bx0, by0] = stage.toScreen(cam, [.15, 1.8, 1.62]), [bx1, by1] = stage.toScreen(cam, [1.1, .95, 1.62]);
+  bc.fillStyle = '#6a88b8'; bc.fillRect(bx0 - 20, by0 - 20, bx1 - bx0 + 40, by1 - by0 + 40);
+  const room3d = make(W, H);
 
   return (target, input) => {
     const phase = input - Math.floor(input);
-    target.drawImage(plate, 0, 0);
-    // the record: 4 turns per loop at a slow pace, squashed into the deck's perspective
-    target.save(); target.translate(REC.x, REC.y); target.scale(1, SQ); target.rotate(TAU * phase * 4);
-    target.drawImage(disc, -disc.width / 2, -disc.height / 2); target.restore();
+    disc.rotation.y = -TAU * phase * 4;                                  // 4 turns a loop, clockwise from above
+    arm.rotation.x = Math.sin(TAU * phase * 4) * .006;                  // the warp lifting the arm a hair
+    stage.render(make, scene, cam, { exposure: 1.2, into: room3d });
+    target.drawImage(back, 0, 0);
+    target.drawImage(room3d, 0, 0);
     // the stationary sheen: two lit wedges of the grooves toward the lamp
     target.save(); target.globalCompositeOperation = 'lighter';
     for (const a of [-.85, -.85 + Math.PI]) {
-      const g = target.createRadialGradient(REC.x, REC.y, REC.r * .4, REC.x, REC.y, REC.r);
+      const g = target.createRadialGradient(centre[0], centre[1], rx * .4, centre[0], centre[1], rx);
       g.addColorStop(0, 'rgba(120,110,100,0)'); g.addColorStop(.6, 'rgba(120,110,100,.16)'); g.addColorStop(1, 'rgba(120,110,100,0)');
-      target.fillStyle = g; target.beginPath(); target.moveTo(REC.x, REC.y);
-      target.ellipse(REC.x, REC.y, REC.r, REC.r * SQ, 0, a - .22, a + .22); target.fill();
+      target.fillStyle = g; target.beginPath(); target.moveTo(centre[0], centre[1]);
+      target.ellipse(centre[0], centre[1], rx, ry, 0, a - .22, a + .22); target.fill();
     }
     target.restore();
-    target.drawImage(over, 0, 0);
-    // the arm, rising and falling a little with the record's warp
-    const warp = Math.sin(TAU * phase * 4) * 3, hx = head[0], hy = head[1] + warp;
-    target.strokeStyle = 'rgba(0,0,0,.35)'; target.lineWidth = 10; target.beginPath(); target.moveTo(pivot[0], pivot[1] + 30); target.quadraticCurveTo(1240, 720, hx + 10, hy + 40); target.stroke();
-    target.strokeStyle = '#c8c8cc'; target.lineWidth = 9; target.lineCap = 'round'; target.beginPath(); target.moveTo(...pivot); target.quadraticCurveTo(1250, 680, hx, hy); target.stroke();
-    target.strokeStyle = 'rgba(255,255,255,.5)'; target.lineWidth = 2; target.beginPath(); target.moveTo(pivot[0] - 3, pivot[1] - 3); target.quadraticCurveTo(1246, 676, hx - 3, hy - 3); target.stroke();
-    fill(target, [[hx - 40, hy - 6], [hx + 10, hy - 14], [hx + 16, hy + 10], [hx - 34, hy + 18]], '#2a2a2e');
-    target.fillStyle = '#ff9a5a'; target.beginPath(); target.arc(470, 950, 4 + Math.sin(TAU * phase * 8) * .5, 0, TAU); target.fill();
+    glow(target, led[0], led[1], 8, 6, '255,150,90', .5 + .05 * Math.sin(TAU * phase * 8));
     // dust motes in the lamp light
-    for (let i = 0; i < 24; i++) { const lap = ((i * 47 + phase * 600) % 600) / 600, x = 1300 + Math.sin(i * 3.1 + TAU * phase) * 300, y = 120 + lap * 600; const a = .5 * Math.sin(Math.PI * lap); if (a > .01) glow(target, x, y, 3, 3, '255,230,190', a); }
+    for (let i = 0; i < 24; i++) { const lap = ((i * 47 + phase * 600) % 600) / 600, x = shade[0] - 300 + Math.sin(i * 3.1 + TAU * phase) * 300, y = shade[1] + lap * 600; const a = .5 * Math.sin(Math.PI * lap); if (a > .01) glow(target, x, y, 3, 3, '255,230,190', a); }
   };
 }
 

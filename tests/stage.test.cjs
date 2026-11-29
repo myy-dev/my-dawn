@@ -90,3 +90,55 @@ test('a page without WebGL warns once that objects will be missing', () => {
     assert.strictEqual(warnings.filter(w => /WebGL/.test(w)).length, 1);
   } finally { delete global.document; console.warn = warn; delete require.cache[file]; }
 });
+
+// Building blocks: boxes and cylinders stand on the given point; rotations are given in scene terms.
+const bounds = mesh => { mesh.updateMatrixWorld(true); return new stage.THREE.Box3().setFromObject(mesh); };
+const toScene = v => [v.x, v.y, -v.z];
+test('box and cylinder stand on their given point, in scene metres', () => {
+  const scene = new stage.THREE.Scene();
+  const b = bounds(stage.box(scene, [1, .5, 4], [2, 1, .5], stage.mat(0xffffff)));
+  assert.deepStrictEqual(toScene(b.min).map(v => +v.toFixed(3)), [0, .5, 4.25]);
+  assert.deepStrictEqual(toScene(b.max).map(v => +v.toFixed(3)), [2, 1.5, 3.75]);
+  const c = bounds(stage.cyl(scene, [0, 0, 3], { r: .5, h: 2 }, stage.mat(0xffffff)));
+  assert.ok(Math.abs(c.min.y) < 1e-9 && Math.abs(c.max.y - 2) < 1e-9);
+  assert.ok(Math.abs((c.min.z + c.max.z) / 2 + 3) < 1e-9);
+});
+
+test('a box turned by yaw faces the way paint.camera faces at that yaw', () => {
+  const scene = new stage.THREE.Scene();
+  const m = stage.box(scene, [0, 0, 5], [2, .1, .1], stage.mat(0xffffff), { rot: [0, .5, 0] });
+  m.updateMatrixWorld(true);
+  const end = new stage.THREE.Vector3(1, .05, 0).applyMatrix4(m.matrixWorld);
+  // paint.camera at yaw has its right-hand axis along (cos, 0, -sin): the box's +x end goes the same way
+  const [x, , z] = toScene(end);
+  assert.ok(Math.abs(x - Math.cos(.5)) < 1e-6 && Math.abs(z - (5 - Math.sin(.5))) < 1e-6, `${x} ${z}`);
+});
+
+test('a wall panel runs from a to b with its window holes cut out', () => {
+  const scene = new stage.THREE.Scene();
+  const wall = stage.panel(scene, [-2, 7], [4, 7], { bottom: 0, top: 3, thick: .1, holes: [[1, .5, 2, 2.5], [3, .5, 4, 2.5]] }, stage.mat(0xffffff));
+  assert.strictEqual(wall.geometry.parameters.shapes.holes.length, 2);
+  const b = bounds(wall), lo = toScene(b.min), hi = toScene(b.max);
+  assert.ok(Math.abs(lo[0] + 2) < 1e-6 && Math.abs(hi[0] - 4) < 1e-6, 'spans x -2..4');
+  assert.ok(Math.abs(hi[1] - 3) < 1e-6);
+  const side = bounds(stage.panel(scene, [-7, 1], [-7, 7], { top: 3 }, stage.mat(0xffffff)));
+  assert.ok(Math.abs(side.min.x + 7) < .2 && Math.abs(-side.max.z - 1) < .2 && Math.abs(-side.min.z - 7) < .2, 'side wall runs along z at x -7');
+});
+
+test('a spot light shines from one scene point at another', () => {
+  const scene = new stage.THREE.Scene();
+  const s = stage.spot(scene, [-.4, 2, 2.1], [-.3, .9, 1.9], { angle: .7 });
+  assert.deepStrictEqual(toScene(s.position).map(v => +v.toFixed(3)), [-.4, 2, 2.1]);
+  assert.deepStrictEqual(toScene(s.target.position).map(v => +v.toFixed(3)), [-.3, .9, 1.9]);
+  assert.ok(s.castShadow && s.parent === scene && s.target.parent === scene);
+});
+
+test('rendering with a reflection environment still hands back a blank picture without WebGL', () => {
+  const out = stage.render(createCanvas, new stage.THREE.Scene(), stage.camera({}), { environment: [[0xffd2a0, [-1, 2, 2], 3]] });
+  assert.strictEqual(out.width, 1920);
+});
+
+test('render can draw into a canvas it is given, for 3D that moves every frame', () => {
+  const into = createCanvas(1920, 1080);
+  assert.strictEqual(stage.render(createCanvas, new stage.THREE.Scene(), stage.camera({}), { into }), into);
+});

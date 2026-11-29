@@ -10,7 +10,7 @@ const { createCanvas, frame, build, difference } = require('./mockcanvas.cjs');
 
 const scene = id => require(path.join(__dirname, '..', 'sources', id + '.cjs'));
 
-for (const id of ['05', '09', '17', '19', '23', '61', '82']) {
+for (const id of ['05', '09', '16', '17', '19', '23', '61', '82']) {
   test(`scene ${id} loops seamlessly`, () => {
     const paint = scene(id).createScene(createCanvas);
     const d = difference(frame(paint, 0), frame(paint, 1 - 1e-7));
@@ -52,7 +52,7 @@ for (const id of ['07', '33', '61']) {
   });
 }
 
-// Scenes whose objects are three.js 3D: building them goes through stage.render at least once.
+// Scenes whose objects are three.js 3D: building them and drawing a frame goes through stage.render.
 const stage = require('../lib/stage.cjs');
 function stageRenders(id) {
   const original = stage.render;
@@ -61,11 +61,11 @@ function stageRenders(id) {
   try {
     const file = path.join(__dirname, '..', 'sources', id + '.cjs');
     delete require.cache[require.resolve(file)];
-    build(require(file));
+    frame(require(file).createScene(createCanvas), .3);
   } finally { stage.render = original; }
   return calls;
 }
-for (const id of ['05']) {
+for (const id of ['05', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25']) {
   test(`scene ${id} builds its objects through the 3D stage`, () => {
     assert.ok(stageRenders(id) >= 1);
   });
