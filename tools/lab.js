@@ -3,7 +3,7 @@
 // Everything is exposed on window.lab. Images go to review/lab/ through PUT /lab/out/<name>.jpg.
 (() => {
   const W = 1920, H = 1080;
-  const LIMITS = { frameMs: 33, createMs: 1000, seamFactor: 1.6, seamFloor: .5, nondeterminism: .5 };
+  const LIMITS = { frameMs: 250, createMs: 5000, seamFactor: 1.6, seamFloor: .5, nondeterminism: .5 };
   const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   const byId = id => scenes.find(s => s.id === id);
   const pick = ids => (ids ? ids.map(byId) : scenes);

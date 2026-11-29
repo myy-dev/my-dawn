@@ -4,6 +4,7 @@ from base64 import b64encode
 import json
 from pathlib import Path
 import re
+import subprocess
 
 ROOT = Path(__file__).resolve().parent
 
@@ -29,7 +30,22 @@ def js(value):
 
 
 # Shared helpers that scene files load with require(); keys are the paths as written in the scene files.
-SHARED = {"../lib/paint.cjs": "lib/paint.cjs"}
+SHARED = {"../lib/paint.cjs": "lib/paint.cjs", "../lib/stage.cjs": "lib/stage.cjs"}
+# three.js from npm, bundled for the browser by esbuild; the key is the path the shared modules require.
+THREE = "three/src/Three.js"
+
+
+def three_bundle():
+    esbuild = ROOT / "node_modules" / ".bin" / "esbuild"
+    if not esbuild.exists():
+        raise SystemExit("three.js is missing: run npm install first")
+    run = subprocess.run(
+        [str(esbuild), "--bundle", "--minify", "--format=iife", "--global-name=__three", "--log-level=error"],
+        input=f"export * from {js(THREE)};", cwd=ROOT, capture_output=True, text=True,
+    )
+    if run.returncode != 0:
+        raise SystemExit("esbuild could not bundle three.js:\n" + run.stderr)
+    return run.stdout
 
 
 def module(path):
@@ -72,16 +88,18 @@ def build(output):
             assets.append(asset(f"assets/audio/{sound}.wav", f"audio-{sound}"))
             sounds.add(sound)
 
-    script = "const sharedModules = {};\n" + "".join(
+    script = "const sharedModules = {};\n"
+    script += f"sharedModules[{js(THREE)}] = (() => {{\n{three_bundle()}\nreturn __three;\n}})();\n"
+    script += "".join(
         f"sharedModules[{js(name)}] = {module(path)};\n" for name, path in SHARED.items()
     )
     script += "const baseScenes = {\n" + ",\n".join(base_modules) + "\n};\n"
     script += f"""const scenes = {js(entries)}.map(entry => {{
       const scene = baseScenes[entry.id];
       if (!scene || scene.sound !== entry.sound) throw new Error('Invalid scene: ' + entry.id);
-      // Every scene ends with the shared finishing pass (lens, bloom, film base, grain, vignette).
+      // Every scene ends with the shared finishing pass (lens, bloom, film base, vignette, pixel art).
       const createScene = sharedModules['../lib/paint.cjs'].finished(scene.createScene, {{
-        amount: entry.finish ?? 1, cycleSeconds: entry.cycleSeconds,
+        amount: entry.finish ?? 1,
       }});
       return {{ ...entry, scene: {{ ...scene, createScene }} }};
     }});"""
