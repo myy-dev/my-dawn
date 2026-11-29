@@ -142,3 +142,11 @@ test('render can draw into a canvas it is given, for 3D that moves every frame',
   const into = createCanvas(1920, 1080);
   assert.strictEqual(stage.render(createCanvas, new stage.THREE.Scene(), stage.camera({}), { into }), into);
 });
+
+test('a painted texture is drawn on a canvas from make and tagged as sRGB colour', () => {
+  let drawn = null;
+  const t = stage.painted(createCanvas, 64, 32, (ctx, w, h) => { drawn = [w, h]; ctx.fillRect(0, 0, w, h); });
+  assert.ok(t.isTexture);
+  assert.deepStrictEqual(drawn, [64, 32]);
+  assert.strictEqual(t.colorSpace, stage.THREE.SRGBColorSpace);
+});

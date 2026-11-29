@@ -6,6 +6,8 @@
 // a vent cowl turning slowly, a crooked antenna mast. Far away a tall radio tower stands above the city,
 // and at its top and halfway a red warning light pulses slowly, softly lighting the haze around it. Low
 // clouds slide by and catch the city's orange glow. The wind hums in the wires.
+// Left 2D: everything near is a black silhouette against the sky and the far city; 3D would only add the
+// faint orange rim the painting already has.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, shade } = paint;
 

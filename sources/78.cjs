@@ -7,83 +7,111 @@
 // hard in the street and streams off the viaduct's edge in thin curtains. Wet cobbles throw back the lamps.
 // Once a loop, a late train crosses above, its lit windows sliding along the parapet and flickering on the
 // wet street, and then it's gone.
+// The viaduct with its arches and their bays, the terrace opposite, the lamps and the wet street are 3D.
+// The train crossing above, the water off the edge, the reflections and the rain are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, shade, camera } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow, pathOf } = paint;
+const { THREE, box, cyl, mat, painted } = stage;
 
-const cam = camera({ x: -2, y: 1.6, z: 0, yaw: .3, pitch: -.04, focal: 950, cx: 960, cy: 560 });
-const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
-const HORIZON = cam.project([Math.sin(.3) * 1e6, 1.6, Math.cos(.3) * 1e6])[1];
-const FACE = 3, TOP = 7.2, BAY = 6, PIER = 1.2, SPRING = 3.2, RISE = 2.4;
+const VIEW = { x: -2, y: 1.6, z: 0, yaw: .3, pitch: -.04, focal: 950, cx: 960, cy: 560 };
+const FACE = 3, TOP = 7.2, BAY = 6, PIER = 1.2, SPRING = 3.2, RISE = 2.4, START = 4, BAYS = 10;
+const KINDS = ['bricked', 'shop', 'garage', 'open', 'bricked', 'garage', 'open', 'shop', 'garage', 'open'];
 
 function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
-function vertical(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  stops.forEach(([t, c]) => g.addColorStop(t, c));
-  return g;
-}
-// An arch opening in the viaduct face (x = FACE), bay i: z from i*BAY+PIER to (i+1)*BAY.
-const bayOutline = (i, x = FACE) => {
-  const z0 = 4 + i * BAY + PIER, z1 = 4 + (i + 1) * BAY, mid = (z0 + z1) / 2, half = (z1 - z0) / 2, pts = [P([x, 0, z0])];
-  for (let a = 0; a <= 16; a++) { const t = Math.PI * (1 - a / 16); pts.push(P([x, SPRING + Math.sin(t) * RISE * Math.min(1, half / RISE), mid + Math.cos(t) * half])); }
-  pts.push(P([x, 0, z1])); return pts;
-};
+const bricks = (make, rnd, base, rows = 32) => painted(make, 256, 256, (c, w, h) => { c.fillStyle = '#2c2422'; c.fillRect(0, 0, w, h); const rh = h / rows; for (let r = 0; r < rows; r++) for (let x = (r % 2) * -10; x < w; x += 20 + rnd() * 3) { c.fillStyle = `rgb(${base[0] + (rnd() - .5) * 30},${base[1] + (rnd() - .5) * 20},${base[2] + (rnd() - .5) * 16})`; c.fillRect(x + 1, r * rh + 1, 18, rh - 2); } });
 
-function scene(ctx, rnd) {
-  ctx.fillStyle = vertical(ctx, 0, HORIZON + 40, [[0, '#0c0e16'], [1, '#2a2a36']]); ctx.fillRect(0, 0, W, H);
-  glow(ctx, 600, HORIZON, 800, 200, '160,110,80', .2);
-  // the left side: a low terrace of houses, set back, mostly dark
-  for (let i = 0; i < 8; i++) {
-    const z0 = 4 + i * 7, f = (u, v) => P([-6, lerp(6 + (i % 3) * .6 - .2 * Math.sin(Math.PI * u), 0, v), z0 + u * 6.8]);
-    fill(ctx, paint.outline(f, 8), shade([40, 38, 44], (rnd() - .5) * 10 - i * 2));
-    for (const u of [.2, .6]) for (const v of [.2, .55]) { const w = (uu, vv) => f(u + uu * .2, v + vv * .2); const on = rnd() < .15; fill(ctx, paint.outline(w, 2), on ? '#d89a58' : '#12141c'); if (on) glow(ctx, ...w(.5, .5), 30, 24, '255,180,110', .4); }
-  }
-  // the street: cobbles toward us, smoother tarmac in the middle
-  const road = (u, v) => P([lerp(-6, FACE, u), 0, lerp(60, 1.5, v)]);
-  fill(ctx, paint.outline(road, 8), vertical(ctx, HORIZON, H, [[0, '#2a2a30'], [1, '#141418']]));
-  for (let z = 1.5; z < 30; z += .2) for (let x = -6; x < FACE; x += .25 + rnd() * .05) {
-    if (rnd() < .5) continue; const p = P([x + (Math.floor(z * 5) % 2) * .12, 0, z]), k = cam.focal / cam.project([x, 0, z])[2];
-    ctx.fillStyle = `rgba(${rnd() < .5 ? '0,0,0' : '160,160,170'},.05)`; ctx.beginPath(); ctx.ellipse(p[0], p[1], .1 * k, .04 * k, 0, 0, TAU); ctx.fill();
-  }
-  // the viaduct face: brick, with the arches cut out
-  const face = (u, v) => P([FACE, lerp(TOP, 0, v), lerp(2, 70, u)]);
-  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); for (let i = 0; i < 10; i++) { const o = bayOutline(i); o.forEach((p, j) => (j ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.closePath(); } ctx.clip('evenodd');
-  paint.masonry(ctx, face, rnd, { courses: 46, length: [.006, .01], base: [92, 52, 40], vary: 18, mortar: [44, 36, 34] });
-  fill(ctx, paint.outline(face, 8), 'rgba(12,14,28,.45)');
-  ctx.restore();
-  // the parapet: a darker coping and an iron rail
-  fill(ctx, [P([FACE, TOP, 2]), P([FACE, TOP, 70]), P([FACE, TOP + .8, 70]), P([FACE, TOP + .8, 2])], '#3a2a24');
-  ctx.strokeStyle = '#141418'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...P([FACE, TOP + 1.7, 2])); ctx.lineTo(...P([FACE, TOP + 1.7, 70])); ctx.stroke();
-  for (let z = 2; z < 70; z += 1.2) { ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(...P([FACE, TOP + .8, z])); ctx.lineTo(...P([FACE, TOP + 1.7, z])); ctx.stroke(); }
-  // each bay
-  const fills = ['bricked', 'shop', 'garage', 'open', 'bricked', 'garage', 'open', 'shop', 'garage', 'open'];
-  const shops = [];
-  for (let i = 0; i < 10; i++) {
-    const o = bayOutline(i, FACE + .4);
-    const kind = fills[i];
-    if (kind === 'bricked') { paint.masonry(ctx, o, rnd, { courses: 18, length: [.04, .07], base: [80, 50, 42], vary: 14, mortar: [40, 34, 32] }); const d = [P([FACE + .38, 1.9, 4 + i * BAY + PIER + 1.6]), P([FACE + .38, 1.9, 4 + i * BAY + PIER + 2.5]), P([FACE + .38, 0, 4 + i * BAY + PIER + 2.5]), P([FACE + .38, 0, 4 + i * BAY + PIER + 1.6])]; fill(ctx, d, '#2a3a3a'); }
-    else if (kind === 'garage') { fill(ctx, o, '#3a3c40'); const top = o[Math.floor(o.length / 2)][1]; for (let y = top; y < o[0][1]; y += 6) { ctx.strokeStyle = 'rgba(0,0,0,.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(o[0][0], y); ctx.lineTo(o[o.length - 1][0], y); ctx.stroke(); } }
-    else if (kind === 'open') { fill(ctx, o, '#0c0c10'); const c = P([FACE + 2, 0, 4 + i * BAY + PIER + 1]), k = cam.focal / cam.project([FACE + 2, 0, 4 + i * BAY + 3])[2]; for (let s = 0; s < 4; s++) fill(ctx, [[c[0], c[1] - s * .4 * k], [c[0] + .8 * k, c[1] - s * .4 * k], [c[0] + .8 * k, c[1] - (s + 1) * .4 * k + 2], [c[0], c[1] - (s + 1) * .4 * k + 2]], shade([90, 70, 44], s * 4 - 30)); }
-    else { fill(ctx, o, '#2a2420'); const w = [P([FACE + .38, 2.6, 4 + i * BAY + PIER + .6]), P([FACE + .38, 2.6, 4 + i * BAY + PIER + 3]), P([FACE + .38, 1, 4 + i * BAY + PIER + 3]), P([FACE + .38, 1, 4 + i * BAY + PIER + .6])]; fill(ctx, w, '#f0b468'); shops.push(paint.v3 ? [(w[0][0] + w[1][0]) / 2, (w[0][1] + w[2][1]) / 2] : null); ctx.strokeStyle = '#2a2420'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo((w[0][0] + w[1][0]) / 2, w[0][1]); ctx.lineTo((w[3][0] + w[2][0]) / 2, w[3][1]); ctx.stroke(); for (let t = 0; t < 5; t++) { ctx.fillStyle = 'rgba(40,30,20,.5)'; ctx.fillRect(lerp(w[0][0], w[1][0], .1 + t * .17), lerp(w[0][1], w[3][1], .55), 8, 30); } }
-    ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 2; pathOf(ctx, bayOutline(i)); ctx.stroke();
+// The arch of bay i in the face's own (along-the-street, up) coordinates.
+function archPath(i) {
+  const z0 = START + i * BAY + PIER, z1 = START + (i + 1) * BAY, mid = (z0 + z1) / 2, half = (z1 - z0) / 2, p = new THREE.Path();
+  p.moveTo(z0, 0); p.lineTo(z0, SPRING);
+  for (let a = 0; a <= 16; a++) { const t = Math.PI * (1 - a / 16); p.lineTo(mid + Math.cos(t) * half, SPRING + Math.sin(t) * RISE * Math.min(1, half / RISE)); }
+  p.lineTo(z1, 0); p.closePath();
+  return p;
+}
+
+function viaduct(scene, make, rnd) {
+  const tex = bricks(make, rnd, [92, 52, 40]); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(14, 2);
+  const shape = new THREE.Shape([new THREE.Vector2(2, 0), new THREE.Vector2(70, 0), new THREE.Vector2(70, TOP), new THREE.Vector2(2, TOP)]);
+  for (let i = 0; i < BAYS; i++) shape.holes.push(archPath(i));
+  const face = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: .4, bevelEnabled: false }), new THREE.MeshStandardMaterial({ map: tex, roughness: .9 }));
+  face.rotation.y = Math.PI / 2; face.position.x = FACE + .4; face.castShadow = face.receiveShadow = true; scene.add(face);
+  box(scene, [FACE + 2, TOP, 36], [4.4, .8, 68], mat(0x3a2a24, { roughness: .9 }));
+  cyl(scene, [FACE, TOP + 1.7, 2], { r: .03, h: 68, seg: 6 }, mat(0x141418, { metalness: .6 }), { rot: [Math.PI / 2, 0, 0] });
+  for (let z = 2; z < 70; z += 1.2) cyl(scene, [FACE, TOP + .8, z], { r: .015, h: .9, seg: 4 }, mat(0x141418, { metalness: .6 }), { cast: false });
+  // what fills each bay, set back in the arch
+  const shops = [], inner = bricks(make, rnd, [80, 50, 42], 18);
+  for (let i = 0; i < BAYS; i++) {
+    const z0 = START + i * BAY + PIER, z1 = START + (i + 1) * BAY, mid = (z0 + z1) / 2, kind = KINDS[i], x = FACE + .45;
+    const back = new THREE.Shape(); back.moveTo(z0, 0); archPath(i).getPoints(40).slice(1).forEach(p => back.lineTo(p.x, p.y));
+    const wallMat = kind === 'bricked' ? new THREE.MeshStandardMaterial({ map: inner, roughness: .9 }) : kind === 'garage' ? new THREE.MeshStandardMaterial({ map: painted(make, 32, 128, (c, w, h) => { for (let r = 0; r < 40; r++) { c.fillStyle = r % 2 ? '#2e3034' : '#44474c'; c.fillRect(0, r * h / 40, w, h / 40); } }), metalness: .4, roughness: .45 }) : mat(kind === 'open' ? 0x0c0c10 : 0x2a2420, { roughness: .9 });
+    wallMat.side = THREE.DoubleSide;                                       // it faces into the arch, toward us
+    const wall = new THREE.Mesh(new THREE.ShapeGeometry(back), wallMat); wall.rotation.y = Math.PI / 2; wall.position.x = x + (kind === 'open' ? 3 : 0); wall.receiveShadow = true; scene.add(wall);
+    if (kind === 'bricked') box(scene, [x - .02, 0, z0 + 2.05], [.05, 1.9, .9], mat(0x2a3a3a, { roughness: .6 }));
+    if (kind === 'open') { for (let s = 0; s < 4; s++) box(scene, [FACE + 2, s * .4, z0 + 1.4], [.8, .38, .8], mat(new THREE.Color().setHSL(.08, .4, .22 + s * .02), { roughness: .9 }), { rot: [0, s * .1, 0] }); stage.lamp(scene, [FACE + 1.5, 2, mid], { color: 0x8a7a6a, intensity: .4, distance: 4 }); }
+    if (kind === 'shop') {
+      box(scene, [x - .02, 1, z0 + 1.8], [.04, 1.6, 2.4], new THREE.MeshBasicMaterial({ color: 0xf0b468 }), { cast: false });
+      box(scene, [x - .05, 1, z0 + 1.8], [.03, 1.6, .06], mat(0x2a2420));
+      for (let t = 0; t < 5; t++) box(scene, [x - .04, 1.3, z0 + .8 + t * .45], [.02, .35, .1], mat(0x281e14), { cast: false });
+      stage.lamp(scene, [x - .8, 1.8, z0 + 1.8], { color: 0xffb468, intensity: 6, distance: 8, decay: 1.6 });
+      shops.push([x, 1.8, z0 + 1.8]);
+    }
   }
   return shops;
+}
+
+// The low terrace across the street, set back and mostly dark, a few windows lit.
+function terrace(scene, rnd) {
+  const lit = [];
+  for (let i = 0; i < 8; i++) {
+    const z0 = 4 + i * 7, h = 6 + (i % 3) * .6;
+    box(scene, [-9, 0, z0 + 3.4], [6, h, 6.8], mat(new THREE.Color().setRGB(.16, .15, .17).offsetHSL(0, 0, (rnd() - .5) * .03 - i * .005), { roughness: 1 }));
+    for (const u of [.2, .6]) for (const v of [.2, .55]) {
+      const on = rnd() < .15, y = h * (1 - v - .2);
+      box(scene, [-5.99, y, z0 + (u + .1) * 6.8], [.02, h * .2, 1.36], on ? new THREE.MeshBasicMaterial({ color: 0xd89a58 }) : mat(0x12141c, { roughness: .2 }), { cast: false });
+      if (on) lit.push([-5.99, y + h * .1, z0 + (u + .1) * 6.8]);
+    }
+  }
+  return lit;
 }
 
 function createScene(createCanvas) {
   const make = createCanvas;
   const rnd = paint.seeded(78011);
-  const plate = make(W, H), ctx = plate.getContext('2d');
-  const shops = scene(ctx, rnd);
-  // lamps on the left pavement
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x1a1a24, .02);
+  scene.add(new THREE.HemisphereLight(0x4a5068, 0x141418, 1.5));
+  const spill = new THREE.DirectionalLight(0xd8a070, .9); spill.position.set(-12, 5, -6); spill.target.position.set(FACE, 2, 14); scene.add(spill, spill.target);   // the lamps' glow on the viaduct
+  const cobbles = painted(make, 64, 64, (c, w, h) => { c.fillStyle = '#26262c'; c.fillRect(0, 0, w, h); for (let r = 0; r < 8; r++) for (let x = (r % 2) * 4; x < w; x += 8) { c.fillStyle = `rgba(${rnd() < .5 ? '10,10,14' : '70,70,80'},.6)`; c.beginPath(); c.ellipse(x + 4, r * 8 + 4, 3.4, 3, 0, 0, TAU); c.fill(); } });
+  cobbles.wrapS = cobbles.wrapT = THREE.RepeatWrapping; cobbles.repeat.set(9, 70);
+  box(scene, [(FACE - 6) / 2, -.05, 35], [FACE + 6, .05, 70], new THREE.MeshStandardMaterial({ map: cobbles, roughness: .18, metalness: .2 }));
+  const shops = viaduct(scene, make, rnd), windows = terrace(scene, rnd);
   const lamps = [];
-  for (const z of [8, 22, 40]) { const foot = P([-5, 0, z]), head = P([-4.4, 5, z]), k = cam.focal / cam.project([-4.4, 5, z])[2]; ctx.strokeStyle = '#141418'; ctx.lineWidth = .12 * k; ctx.beginPath(); ctx.moveTo(...foot); ctx.lineTo(foot[0], head[1]); ctx.lineTo(head[0], head[1]); ctx.stroke(); lamps.push(head); }
-  paint.applyTexture(ctx, make, 7801, .36, 0, 0, W, H, true);
-  paint.lighting(make, { skyline: HORIZON, ambient: [.48, .5, .62], lights: [...lamps.map((l, i) => paint.LIGHT.lamp(l[0], l[1] + 200 / (i + 1), .5 / (i + 1), 400 / (i + 1), 500 / (i + 1), [1.35, .95, .55])), ...shops.map(s => paint.LIGHT.lamp(s[0], s[1], .3, 200, 200, [1.3, 1, .6]))] })(ctx);
+  for (const z of [8, 22, 40]) {
+    cyl(scene, [-5, 0, z], { r: .07, h: 5, seg: 8 }, mat(0x141418, { metalness: .5 }));
+    box(scene, [-4.7, 4.95, z], [.7, .08, .1], mat(0x141418));
+    box(scene, [-4.4, 4.8, z], [.3, .15, .3], new THREE.MeshBasicMaterial({ color: 0xffc888 }), { cast: false });
+    stage.spot(scene, [-4.4, 4.75, z], [-3, 0, z + 1], { color: 0xffa850, intensity: 140, angle: 1, penumbra: .7, decay: 2 }).shadow.mapSize.set(1024, 1024);
+    lamps.push([-4.4, 4.8, z]);
+  }
+  for (const w of windows) stage.lamp(scene, [w[0] + .8, w[1], w[2]], { color: 0xffa860, intensity: 1.5, distance: 5 });
+  const cam = stage.camera(VIEW);
+  const P = p => stage.toScreen(cam, p);
+  const street = stage.render(make, scene, cam, { exposure: 1.25 });
+  stage.dispose(scene);
+  const horizon = P([Math.sin(VIEW.yaw) * 1e5, VIEW.y, Math.cos(VIEW.yaw) * 1e5])[1];
+  const plate = make(W, H), ctx = plate.getContext('2d');
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon + 40); sky.addColorStop(0, '#0c0e16'); sky.addColorStop(1, '#2a2a36');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  glow(ctx, 600, horizon, 800, 200, '160,110,80', .2);
+  ctx.drawImage(street, 0, 0);
+  const lit = [...lamps, ...shops].map(P);
   const refl = make(W, H), rc = refl.getContext('2d');
   const roadTop = P([0, 0, 60])[1];
-  for (const [x, y] of [...lamps, ...shops]) for (let i = 0; i < 16; i++) glow(rc, x, Math.max(roadTop, y + (H - y) * .4) + i * 14, 14, 16, '255,180,110', .12 * (1 - i / 16));
+  for (const [x, y] of lit) for (let i = 0; i < 16; i++) glow(rc, x, Math.max(roadTop, y + (H - y) * .4) + i * 14, 14, 16, '255,180,110', .12 * (1 - i / 16));
   const rain = paint.particles(rnd, 380, { kind: 'rain', near: .2, slant: .08, speed: 1.2 });
   const curtain = Array.from({ length: 60 }, () => ({ z: lerp(2, 50, rnd()), offset: rnd(), turns: 4 + Math.floor(rnd() * 3) }));
+  const heads = lamps.map(P);
 
   return (target, input) => {
     const phase = input - Math.floor(input);
@@ -95,22 +123,19 @@ function createScene(createCanvas) {
     const t = phase / .45;
     if (t < 1) {
       const head = lerp(80, -60, t);
+      if (head < 70 && head + 64 > 2) { const z0 = Math.min(70, Math.max(2, head)), z1 = Math.max(2, Math.min(70, head + 64)); fill(target, [P([FACE - .3, TOP + 3.6, z0]), P([FACE - .3, TOP + 3.6, z1]), P([FACE - .3, TOP + 1.7, z1]), P([FACE - .3, TOP + 1.7, z0])], 'rgba(14,16,22,.85)'); }
       for (let c = 0; c < 4; c++) for (let w = 0; w < 8; w++) {
         const z = head + c * 16 + w * 1.8; if (z < 2 || z > 70) continue;
         const a = P([FACE - .3, TOP + 2.2, z]), b = P([FACE - .3, TOP + 3, z + 1.2]);
         target.fillStyle = 'rgba(255,230,180,.85)'; target.fillRect(a[0], b[1], Math.max(2, b[0] - a[0]), a[1] - b[1]);
         glow(target, (a[0] + b[0]) / 2, a[1], 20, 10, '255,220,160', .25);
       }
-      // the body silhouette above the parapet
-      if (head < 70 && head + 64 > 2) {
-      const z0 = Math.min(70, Math.max(2, head)), z1 = Math.max(2, Math.min(70, head + 64)); fill(target, [P([FACE - .3, TOP + 3.6, z0]), P([FACE - .3, TOP + 3.6, z1]), P([FACE - .3, TOP + 1.7, z1]), P([FACE - .3, TOP + 1.7, z0])], 'rgba(14,16,22,.6)'); }
-      // flicker of its light on the street
       glow(target, 1300, 900, 700, 200, '255,220,170', .06 * Math.sin(Math.PI * t) * (.6 + .4 * Math.sin(TAU * phase * 40)));
     }
     // water pouring off the viaduct edge in strings
     for (const c of curtain) { const top = P([FACE - .1, TOP, c.z]), bot = P([FACE - .1, 0, c.z]), y = lerp(top[1], bot[1], (c.offset + phase * c.turns) % 1); target.strokeStyle = 'rgba(190,200,220,.35)'; target.lineWidth = 1.2; target.beginPath(); target.moveTo(lerp(top[0], bot[0], (y - top[1]) / (bot[1] - top[1])), y); target.lineTo(lerp(top[0], bot[0], (y + 30 - top[1]) / (bot[1] - top[1])), y + 30); target.stroke(); }
     rain.draw(target, phase, '190,200,220');
-    for (const l of lamps) glow(target, l[0], l[1] + 4, 22, 12, '255,200,130', .8);
+    for (const l of heads) glow(target, l[0], l[1] + 4, 22, 12, '255,200,130', .8);
   };
 }
 

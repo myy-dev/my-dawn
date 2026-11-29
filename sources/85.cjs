@@ -6,89 +6,86 @@
 // lit window, a blue one with cans, a small white coffee machine. They are the only light; it pours out
 // across the soaked lane, glazing every puddle, picking out the drainpipe, the AC units and tangled wires
 // on the side walls, a stack of crates, a bicycle. Moths circle the lit fronts. Rain falls steadily.
+// The lane, its walls with their AC units, pipes and wires, the end wall, the three machines (their lit
+// displays painted and glowing), the crates and the bicycle are 3D, lit only by the machines. The long
+// coloured reflections, the moths and the rain are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, shade, camera } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow } = paint;
+const { THREE, box, cyl, mat, painted } = stage;
 
-const cam = camera({ x: .2, y: 1.5, z: 0, yaw: 0, pitch: .04, focal: 1050, cx: 960, cy: 520 });
-const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
+const VIEW = { x: .2, y: 1.5, z: 0, yaw: 0, pitch: .04, focal: 1050, cx: 960, cy: 520 };
 const END = 11, HALF = 1.9;
+const MACHINES = [{ x: -1.15, w: .5, body: [180, 40, 40], items: 'bottle' }, { x: -.1, w: .5, body: [40, 80, 160], items: 'can' }, { x: .9, w: .38, body: [220, 220, 214], items: 'coffee' }];
 
-function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
-function vertical(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  stops.forEach(([t, c]) => g.addColorStop(t, c));
-  return g;
-}
+// An old rendered wall: patches, stains and streaks.
+const render = (make, rnd, base) => painted(make, 256, 256, (c, w, h) => { c.fillStyle = base; c.fillRect(0, 0, w, h); for (let i = 0; i < 60; i++) glow(c, rnd() * w, rnd() * h, 10 + rnd() * 50, 10 + rnd() * 40, rnd() < .6 ? '0,0,0' : '200,190,170', .08 + rnd() * .06); for (let i = 0; i < 24; i++) { const x = rnd() * w; c.strokeStyle = `rgba(0,0,0,${.1 + rnd() * .15})`; c.lineWidth = 1 + rnd() * 3; c.beginPath(); c.moveTo(x, rnd() * h * .4); c.lineTo(x, h * (.5 + rnd() * .5)); c.stroke(); } });
 
-function lane(ctx, rnd) {
-  ctx.fillStyle = '#0a0b10'; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = vertical(ctx, 0, 300, [[0, '#0c0e18'], [1, '#1a1c28']]); ctx.fillRect(0, 0, W, 300);
-  // ground: cracked concrete, a gutter channel down the middle
-  const g = (u, v) => P([lerp(-HALF, HALF, u), 0, lerp(END, 1, v)]);
-  fill(ctx, paint.outline(g, 8), vertical(ctx, P([0, 0, END])[1], H, [[0, '#3a3634'], [1, '#18181a']]));
-  const gutter = [P([-.15, 0, END]), P([.15, 0, END]), P([.15, 0, 1]), P([-.15, 0, 1])]; fill(ctx, gutter, 'rgba(0,0,0,.35)');
-  for (let i = 0; i < 20; i++) { const a = g(rnd(), rnd()); ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(...a); for (let s = 0; s < 4; s++) ctx.lineTo(a[0] + (rnd() - .5) * 80 * (s + 1) / 4, a[1] + (rnd() - .5) * 12 * (s + 1) / 4); ctx.stroke(); }
-  // side walls: different old buildings, rendered and patched, with stuff fixed to them
+function lane(scene, make, rnd) {
+  box(scene, [0, -.05, END / 2], [HALF * 2, .05, END + 2], mat(0x3a3634, { roughness: .45, metalness: .05 }));
+  box(scene, [0, -.045, END / 2], [.3, .05, END + 2], mat(0x1a1a1c, { roughness: .1 }), { cast: false });
   for (const s of [-1, 1]) {
-    const w = (u, v) => P([s * HALF + s * .04 * Math.sin(u * 11), lerp(7 - .3 * Math.sin(Math.PI * u), 0, v), lerp(1, END, u)]);
-    fill(ctx, paint.outline(w, 12), s < 0 ? '#4a4640' : '#3e4448');
-    ctx.save(); pathOf(ctx, paint.outline(w, 12)); ctx.clip();
-    for (let i = 0; i < 70; i++) { const p = w(rnd(), rnd()); glow(ctx, p[0], p[1], 20 + rnd() * 80, 20 + rnd() * 60, rnd() < .6 ? '0,0,0' : '200,190,170', .07 + rnd() * .06); }
-    for (let i = 0; i < 30; i++) { const u = rnd(), a = w(u, rnd() * .4), b = w(u, .5 + rnd() * .5); ctx.strokeStyle = `rgba(0,0,0,${.1 + rnd() * .15})`; ctx.lineWidth = 1 + rnd() * 4; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(b[0] + (rnd() - .5) * 4, b[1]); ctx.stroke(); }
-    ctx.restore();
-    // AC units on brackets
-    for (const [z, y] of [[3, 2.6], [6.5, 3.4], [8.5, 2.2]]) paint.box(ctx, cam, { at: [s * (HALF - .25), y, z], sa: .24, sb: .4, h: .5 }, n => (n === 'top' ? '#9a9c98' : '#7a7c78'));
-    // a drainpipe
-    const a = P([s * (HALF - .06), 7, 4.5 + s]), b = P([s * (HALF - .06), 0, 4.5 + s]), k = cam.focal / (4.5 + s); ctx.strokeStyle = '#2a2c30'; ctx.lineWidth = .08 * k; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+    box(scene, [s * (HALF + .15), 0, END / 2], [.3, 7, END + 2], new THREE.MeshStandardMaterial({ map: render(make, rnd, s < 0 ? '#5a5650' : '#4e5458'), roughness: .95 }));
+    for (const [z, y] of [[3, 2.6], [6.5, 3.4], [8.5, 2.2]]) { box(scene, [s * (HALF - .25), y, z], [.48, .5, .8], mat(0x8a8c88, { roughness: .6 })); box(scene, [s * (HALF - .49), y + .1, z], [.01, .3, .6], mat(0x2a2c2a), { cast: false }); }
+    cyl(scene, [s * (HALF - .06), 0, 4.5 + s], { r: .04, h: 7, seg: 8 }, mat(0x2a2c30, { metalness: .5 }));
   }
   // wires slung across the lane, sagging
-  for (let i = 0; i < 6; i++) { const z = 2 + i * 1.6, y = 4.4 + rnd() * 2; ctx.strokeStyle = 'rgba(10,10,14,.9)'; ctx.lineWidth = 1.5; ctx.beginPath(); for (let t = 0; t <= 12; t++) { const p = P([lerp(-HALF, HALF, t / 12), y - .5 * Math.sin(Math.PI * t / 12), z + (rnd() - .5) * .1]); t ? ctx.lineTo(...p) : ctx.moveTo(...p); } ctx.stroke(); }
-  // end wall: crumbling concrete with exposed bricks
-  const e = (u, v) => P([lerp(-HALF, HALF, u), lerp(6, 0, v), END]);
-  fill(ctx, paint.outline(e, 4), '#4a4844');
+  for (let i = 0; i < 6; i++) {
+    const z = 2 + i * 1.6, y = 4.4 + rnd() * 2;
+    const wire = new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, t) => new THREE.Vector3(lerp(-HALF, HALF, t / 12), y - .5 * Math.sin(Math.PI * t / 12), -(z + (rnd() - .5) * .1))));
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(wire, 24, .008, 4), mat(0x0a0a0e)));
+  }
+  box(scene, [0, 0, END + .15], [HALF * 2, 6, .3], new THREE.MeshStandardMaterial({ map: render(make, rnd, '#5a5854'), roughness: 1 }));
 }
 
-function machines(ctx, rnd) {
-  const specs = [{ x: -1.15, w: .5, body: [180, 40, 40], items: 'bottle' }, { x: -.1, w: .5, body: [40, 80, 160], items: 'can' }, { x: .9, w: .38, body: [220, 220, 214], items: 'coffee' }];
-  const fronts = [];
-  for (const m of specs) {
-    const at = [m.x, 0, END - .45];
-    paint.box(ctx, cam, { at, sa: m.w, sb: .4, h: 1.85 }, n => shade(m.body, n === 'front' ? 0 : n === 'top' ? 20 : -30));
-    const k = cam.focal / (END - .85);
-    const fr = (u, v) => P([m.x + lerp(-m.w + .06, m.w - .06, u), lerp(1.75, .1, v), END - .86]);
-    // the display window: rows of products on lit shelves
-    const win = (u, v) => fr(lerp(.04, m.items === 'coffee' ? .96 : .72, u), lerp(.03, m.items === 'coffee' ? .4 : .55, v));
-    fill(ctx, paint.outline(win, 4), vertical(ctx, win(0, 0)[1], win(0, 1)[1], [[0, '#f4f8f8'], [1, '#c8d8e0']]));
-    const rows = m.items === 'coffee' ? 2 : 4, cols = m.items === 'coffee' ? 3 : 6;
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const p = win((c + .5) / cols, (r + .7) / rows), col = [[220, 80, 60], [60, 160, 90], [240, 200, 60], [80, 120, 220], [230, 230, 230], [120, 60, 40]][Math.floor(rnd() * 6)];
-      ctx.fillStyle = shade(col, (rnd() - .5) * 20);
-      if (m.items === 'bottle') { ctx.fillRect(p[0] - .02 * k, p[1] - .1 * k, .04 * k, .1 * k); ctx.fillRect(p[0] - .008 * k, p[1] - .13 * k, .016 * k, .03 * k); }
-      else if (m.items === 'can') ctx.fillRect(p[0] - .025 * k, p[1] - .08 * k, .05 * k, .08 * k);
-      else { ctx.fillRect(p[0] - .05 * k, p[1] - .12 * k, .1 * k, .12 * k); }
-      ctx.fillStyle = '#2a2a2a'; ctx.fillRect(p[0] - .03 * k, p[1] + .005 * k, .06 * k, .02 * k);
+// One machine: its coloured body, the lit display of products, a strip of buttons, the dispensing bay.
+function machine(scene, make, rnd, m) {
+  const z = END - .45, col = new THREE.Color().setRGB(...m.body.map(c => c / 255));
+  box(scene, [m.x, 0, z], [m.w * 2, 1.85, .8], mat(col, { roughness: .35, metalness: .2 }));
+  const coffee = m.items === 'coffee', rows = coffee ? 2 : 4, cols = coffee ? 3 : 6;
+  const display = painted(make, 256, 256, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#f4f8f8'); g.addColorStop(1, '#c8d8e0'); c.fillStyle = g; c.fillRect(0, 0, w, h);
+    for (let r = 0; r < rows; r++) for (let k = 0; k < cols; k++) {
+      const x = (k + .5) / cols * w, y = (r + .7) / rows * h, pc = [[220, 80, 60], [60, 160, 90], [240, 200, 60], [80, 120, 220], [230, 230, 230], [120, 60, 40]][Math.floor(rnd() * 6)];
+      c.fillStyle = `rgb(${pc.join(',')})`;
+      if (m.items === 'bottle') { c.fillRect(x - 6, y - 30, 12, 30); c.fillRect(x - 3, y - 38, 6, 9); } else if (m.items === 'can') c.fillRect(x - 8, y - 24, 16, 24); else c.fillRect(x - 15, y - 36, 30, 36);
+      c.fillStyle = '#2a2a2a'; c.fillRect(x - 10, y + 2, 20, 6);
     }
-    // the button strip, coin slot and the dispensing bay
-    for (let r = 0; r < (m.items === 'coffee' ? 0 : 4); r++) { const p = fr(.86, .1 + r * .13); ctx.fillStyle = '#e8e4d0'; ctx.fillRect(p[0] - .03 * k, p[1], .06 * k, .04 * k); }
-    fill(ctx, paint.outline((u, v) => fr(lerp(.2, .8, u), lerp(.78, .92, v)), 2), '#141416');
-    fronts.push({ c: win(.5, .5), w: Math.abs(win(1, .5)[0] - win(0, .5)[0]), h: Math.abs(win(.5, 1)[1] - win(.5, 0)[1]), col: m.body });
-  }
-  // a stack of crates and a bicycle leaning on the right wall
-  for (let i = 0; i < 3; i++) paint.box(ctx, cam, { at: [1.45, i * .32, 8.6], sa: .3, sb: .22, h: .3 }, n => shade([[60, 100, 60], [200, 120, 40], [40, 80, 140]][i], n === 'front' ? 0 : -20));
-  const bk = cam.focal / 6.5;
-  ctx.strokeStyle = '#141418'; ctx.lineWidth = 3; for (const dz of [-.5, .5]) { const c = P([-1.6, .35, 6.5 + dz]); ctx.beginPath(); ctx.ellipse(c[0], c[1], .1 * bk, .33 * bk, 0, 0, TAU); ctx.stroke(); }
-  ctx.beginPath(); ctx.moveTo(...P([-1.6, .35, 6])); ctx.lineTo(...P([-1.6, .85, 6.4])); ctx.lineTo(...P([-1.6, .35, 7])); ctx.moveTo(...P([-1.6, .85, 6.4])); ctx.lineTo(...P([-1.6, .95, 6.9])); ctx.stroke();
-  return fronts;
+  });
+  const ww = (m.w * 2 - .12) * (coffee ? .92 : .68), wh = 1.65 * (coffee ? .37 : .52), wx = m.x - m.w + .06 + (m.w * 2 - .12) * .04 + ww / 2;
+  box(scene, [wx, 1.75 - .05 - wh, z - .41], [ww, wh, .01], new THREE.MeshBasicMaterial({ map: display, color: 0xa8b0b4 }), { cast: false });
+  if (!coffee) for (let r = 0; r < 4; r++) box(scene, [m.x + m.w * .72, 1.5 - r * .2, z - .41], [.06, .04, .01], mat(0xe8e4d0), { cast: false });
+  box(scene, [m.x, .25, z - .41], [m.w * 1.2, .22, .02], mat(0x141416, { roughness: .3 }), { cast: false });
+  stage.lamp(scene, [wx, 1.3, z - 1], { color: new THREE.Color().setRGB(...m.body.map(c => Math.min(1, .6 + c / 400))), intensity: 1.6, distance: 9, decay: 1.4 }).castShadow = m.items === 'can';
+  return { c: [wx, 1.75 - .05 - wh / 2, z - .42], w: ww, h: wh, col: m.body };
+}
+
+// Crates stacked by the right wall and a bicycle leaning on the left.
+function clutter(scene) {
+  [[60, 100, 60], [200, 120, 40], [40, 80, 140]].forEach((c, i) => box(scene, [1.45, i * .32, 8.6], [.6, .3, .44], mat(new THREE.Color().setRGB(...c.map(v => v / 255)), { roughness: .8 })));
+  const iron = mat(0x141418, { metalness: .5, roughness: .4 });
+  for (const dz of [-.5, .5]) { const w = new THREE.Mesh(new THREE.TorusGeometry(.33, .015, 6, 30), iron); w.rotation.y = Math.PI / 2; w.position.set(-1.6, .35, -(6.5 + dz)); w.castShadow = true; scene.add(w); }
+  const frame = new THREE.CatmullRomCurve3([[-1.6, .35, 6], [-1.6, .85, 6.4], [-1.6, .35, 7], [-1.6, .85, 6.4], [-1.6, .95, 6.9]].map(([x, y, z]) => new THREE.Vector3(x, y, -z)), false, 'catmullrom', 0);
+  scene.add(new THREE.Mesh(new THREE.TubeGeometry(frame, 30, .015, 5), iron));
 }
 
 function createScene(createCanvas) {
   const make = createCanvas;
   const rnd = paint.seeded(85011);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0x2a3040, 0x0a0b10, .6));
+  lane(scene, make, rnd);
+  const fronts3 = MACHINES.map(m => machine(scene, make, rnd, m));
+  clutter(scene);
+  const cam = stage.camera(VIEW);
+  const P = p => stage.toScreen(cam, p);
+  const alley = stage.render(make, scene, cam, { exposure: 1.2, environment: MACHINES.map(m => [new THREE.Color().setRGB(...m.body.map(c => c / 255)).getHex(), [m.x, 1.2, END - 1], 1.5]) });
+  stage.dispose(scene);
   const plate = make(W, H), ctx = plate.getContext('2d');
-  lane(ctx, rnd);
-  const fronts = machines(ctx, rnd);
-  paint.applyTexture(ctx, make, 8501, .36, 0, 0, W, H, true);
-  paint.lighting(make, { ambient: [.36, .38, .48], lights: fronts.map(f => paint.LIGHT.lamp(f.c[0], f.c[1] + 160, .28, 480, 600, f.col.map(c => .7 + c / 400))) })(ctx);
+  const sky = ctx.createLinearGradient(0, 0, 0, 300); sky.addColorStop(0, '#0c0e18'); sky.addColorStop(1, '#1a1c28');
+  ctx.fillStyle = '#0a0b10'; ctx.fillRect(0, 0, W, H); ctx.fillStyle = sky; ctx.fillRect(0, 0, W, 300);
+  ctx.drawImage(alley, 0, 0);
+  const fronts = fronts3.map(f => { const c = P(f.c), e = P([f.c[0] + f.w / 2, f.c[1] + f.h / 2, f.c[2]]); return { c, w: (e[0] - c[0]) * 2, h: (c[1] - e[1]) * 2, col: f.col }; });
   // the wet ground holds long coloured reflections of the machine fronts
   const refl = make(W, H), rc = refl.getContext('2d');
   const ground = P([0, 0, END - .4])[1];

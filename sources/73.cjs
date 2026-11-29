@@ -6,130 +6,123 @@
 // pavement. Behind the big window the shop is dim; only a cooler glows, lighting buckets of roses, tulips
 // and eucalyptus through misted glass. Outside, under the awning, galvanised buckets of chrysanthemums
 // wait to be taken in. The pale painted shopfront, a brass handle, a chalkboard sign leaning by the door.
+// The building, shopfront, the shop inside (cooler and buckets), the sagging awning, the pavement, the
+// buckets outside and the sign are 3D, lit by the cooler and a street lamp off to the left. The pavement's
+// reflection, the drips from the awning's hem and the rain are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, shade, camera } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp } = paint;
+const { THREE, box, cyl, mat, painted } = stage;
 
-const cam = camera({ x: -.6, y: 1.5, z: 0, yaw: .22, pitch: .02, focal: 1100, cx: 960, cy: 560 });
-const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
-const FRONT = 5.2;                                        // the shopfront plane z = FRONT, from x -2 to 5
+const VIEW = { x: -.6, y: 1.5, z: 0, yaw: .22, pitch: .02, focal: 1100, cx: 960, cy: 560 };
+const FRONT = 5.2;                                                        // the shopfront plane, x -2.2 .. 5.2
+const AWN = { x0: -2.2, x1: 3.4, out: 1.5, drop: .7, sag: .14, top: 2.7 };
+const awningAt = (u, v) => [lerp(AWN.x0, AWN.x1, u), AWN.top - AWN.drop * v - AWN.sag * Math.sin(Math.PI * u) * v, FRONT - AWN.out * v];
 
-function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
-function vertical(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  stops.forEach(([t, c]) => g.addColorStop(t, c));
-  return g;
+// Flowers as one instanced mesh of small blooms (or leaf sprigs), each with its own colour.
+function blooms(scene, list) {
+  const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), mat(0xffffff, { roughness: .7 }), list.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
+  list.forEach(([x, y, z, r, col], i) => { m.compose(p.set(x, y, -z), q, s.set(r, r * .8, r)); mesh.setMatrixAt(i, m); mesh.setColorAt(i, c.set(col)); });
+  mesh.castShadow = true; scene.add(mesh);
 }
-const on = (x, y) => P([x, y, FRONT]);
-
-function shopfront(ctx, rnd) {
-  ctx.fillStyle = '#16181e'; ctx.fillRect(0, 0, W, H);
-  // the building above: old brick, a sash window upstairs
-  paint.masonry(ctx, (u, v) => on(lerp(-3, 6, u), lerp(7, 3.1, v)), rnd, { courses: 24, length: [.02, .035], base: [92, 70, 62], vary: 18, mortar: [60, 56, 54] });
-  fill(ctx, [on(-3, 7), on(6, 7), on(6, 3.1), on(-3, 3.1)], 'rgba(12,14,26,.35)');
-  fill(ctx, [on(.6, 6.2), on(2.2, 6.2), on(2.2, 4.4), on(.6, 4.4)], '#1a1e28');
-  ctx.strokeStyle = '#c8c4b8'; ctx.lineWidth = 5; pathOf(ctx, [on(.6, 6.2), on(2.2, 6.2), on(2.2, 4.4), on(.6, 4.4)]); ctx.stroke(); ctx.beginPath(); ctx.moveTo(...on(.6, 5.3)); ctx.lineTo(...on(2.2, 5.3)); ctx.stroke();
-  // painted timber front: fascia board with the name, pilasters, stall riser under the window
-  fill(ctx, [on(-2.2, 3.1), on(5.2, 3.1), on(5.2, 0), on(-2.2, 0)], '#a8b0a4');
-  fill(ctx, [on(-2.2, 3.1), on(5.2, 3.1), on(5.2, 2.6), on(-2.2, 2.6)], '#2e4a3c');
-  ctx.fillStyle = '#d8c890'; ctx.font = `italic ${Math.round(cam.focal / 5.6 * .3)}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const nm = on(1.2, 2.85); ctx.fillText('Hollyhock · Flowers', nm[0], nm[1]);
-  fill(ctx, [on(-1.6, .55), on(3.3, .55), on(3.3, 0), on(-1.6, 0)], '#8a9488');
-  for (const x of [-2.2, -1.7, 3.3, 3.8, 4.7]) fill(ctx, [on(x, 2.6), on(x + .14, 2.6), on(x + .14, 0), on(x, 0)], '#b8c0b4');
-  // the door at the right: glazed upper half, dark inside, brass handle
-  fill(ctx, [on(3.9, 2.4), on(4.7, 2.4), on(4.7, 0), on(3.9, 0)], '#2e4a3c');
-  fill(ctx, [on(4, 2.3), on(4.6, 2.3), on(4.6, 1.2), on(4, 1.2)], '#141a1c');
-  ctx.fillStyle = '#c8a050'; const hd = on(4.05, 1.05); ctx.fillRect(hd[0], hd[1], 6, 20);
-}
-
-// The interior seen through the window: the cooler's glow and buckets of flowers.
-function interior(ctx, rnd) {
-  const win = [on(-1.6, 2.5), on(3.3, 2.5), on(3.3, .55), on(-1.6, .55)];
-  ctx.save(); pathOf(ctx, win); ctx.clip();
-  ctx.fillStyle = '#0e1214'; ctx.fillRect(0, 0, W, H);
-  // the cooler: a tall glass-door fridge at the back, cold white-green light
-  const cool = (u, v) => P([lerp(-.4, 1.6, u), lerp(2.2, .1, v), FRONT + 3]);
-  fill(ctx, paint.outline(cool, 4), vertical(ctx, cool(0, 0)[1], cool(0, 1)[1], [[0, '#c8e0d8'], [1, '#7aa094']]));
-  const cc = cool(.5, .5); glow(ctx, cc[0], cc[1], 400, 300, '170,230,210', .35);
-  for (let s = 1; s < 4; s++) { const a = cool(0, s / 4), b = cool(1, s / 4); ctx.strokeStyle = 'rgba(40,60,56,.6)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
-  // buckets in the cooler and on the floor in front of the window, each with its own flowers
-  const kinds = [['#c83a4a', 'rose'], ['#e8c040', 'tulip'], ['#f0e8e0', 'rose'], ['#7a9a8a', 'leaf'], ['#d86aa0', 'tulip'], ['#8a3aa8', 'rose']];
-  const bucket = (x, y, z, kind, scale) => {
-    const b = P([x, y, z]), k = cam.focal / cam.project([x, y, z])[2] * scale;
-    fill(ctx, [[b[0] - .14 * k, b[1] - .3 * k], [b[0] + .14 * k, b[1] - .3 * k], [b[0] + .11 * k, b[1]], [b[0] - .11 * k, b[1]]], '#5a6066');
-    for (let f = 0; f < 14; f++) {
-      const ang = -Math.PI / 2 + (rnd() - .5) * 1.1, len = (.35 + rnd() * .3) * k, tip = [b[0] + Math.cos(ang) * len * .6, b[1] - .3 * k + Math.sin(ang) * len];
-      ctx.strokeStyle = '#3a5a3a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(b[0] + (rnd() - .5) * .1 * k, b[1] - .3 * k); ctx.lineTo(...tip); ctx.stroke();
-      if (kind[1] === 'leaf') { ctx.fillStyle = shade([110, 140, 120], (rnd() - .5) * 30); for (let l = 0; l < 4; l++) { ctx.beginPath(); ctx.arc(tip[0] + (rnd() - .5) * 14, tip[1] + l * 8, .03 * k, 0, TAU); ctx.fill(); } }
-      else { ctx.fillStyle = shade(kind[0].match(/\w\w/g).map(h => parseInt(h, 16)), (rnd() - .5) * 30); ctx.beginPath(); kind[1] === 'tulip' ? ctx.ellipse(tip[0], tip[1], .035 * k, .05 * k, 0, 0, TAU) : ctx.arc(tip[0], tip[1], .045 * k, 0, TAU); ctx.fill(); if (kind[1] === 'rose') { ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(tip[0], tip[1], .025 * k, 0, 4); ctx.stroke(); } }
-    }
-  };
-  for (let i = 0; i < 6; i++) bucket(lerp(-.25, 1.45, (i % 3) / 2), i < 3 ? 1.15 : .15, FRONT + 2.95, kinds[i], 1);
-  for (let i = 0; i < 6; i++) bucket(lerp(-1.3, 3, i / 5) + (rnd() - .5) * .2, 0, FRONT + .8 + (i % 2) * .4, kinds[(i + 2) % 6], 1);
-  // the glass: mist and a reflection of the street
-  fill(ctx, win, 'rgba(170,180,190,.12)');
-  for (let i = 0; i < 12; i++) { const p = on(lerp(-1.6, 3.3, rnd()), lerp(.6, 2.4, rnd())); glow(ctx, p[0], p[1], 120, 80, '200,210,220', .06); }
-  ctx.restore();
-  ctx.strokeStyle = '#b8c0b4'; ctx.lineWidth = 6; pathOf(ctx, win); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(...on(.85, 2.5)); ctx.lineTo(...on(.85, .55)); ctx.stroke();
-  return cool(.5, .5);
-}
-
-// The awning: from the fascia it slopes out 1.4 m and sags between its arms; returns its hem points.
-function awning(ctx, rnd) {
-  const x0 = -2.2, x1 = 3.4, out = 1.5, drop = .7, sag = .14;
-  const map = (u, v) => P([lerp(x0, x1, u), lerp(2.7, 2.7 - drop, v) - sag * Math.sin(Math.PI * u) * v, lerp(FRONT, FRONT - out, v)]);
-  const stripes = 14;
-  for (let s = 0; s < stripes; s++) {
-    const q = (u, v) => map((s + u) / stripes, v);
-    fill(ctx, paint.outline(q, 6), s % 2 ? '#d8d4c0' : '#2e5a44');
-    for (let f = 0; f < 3; f++) { const a = q((f + .5) / 3, 0), b = q((f + .5) / 3, 1); ctx.strokeStyle = 'rgba(0,0,0,.08)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
+function bucket(scene, rnd, [x, y, z], palette, list, scale = 1) {
+  cyl(scene, [x, y, z], { r: .11 * scale, rTop: .14 * scale, h: .3 * scale, seg: 18 }, mat(0x7a8288, { metalness: .7, roughness: .35 }));
+  for (let f = 0; f < 16; f++) {
+    const a = rnd() * TAU, r = rnd() * .12 * scale, h = (.3 + .16 + rnd() * .18) * scale;
+    cyl(scene, [x + Math.cos(a) * r * .5, y + .25 * scale, z + Math.sin(a) * r * .5], { r: .004, h: h - .25 * scale, seg: 4 }, mat(0x3a5a3a), { cast: false, rot: [Math.sin(a) * .2, 0, -Math.cos(a) * .2] });
+    const col = new THREE.Color(palette[Math.floor(rnd() * palette.length)]).offsetHSL(0, 0, (rnd() - .5) * .08);
+    list.push([x + Math.cos(a) * r, y + h, z + Math.sin(a) * r, (.035 + rnd() * .015) * scale, col]);
   }
-  fill(ctx, paint.outline(map, 12), 'rgba(10,14,26,.35)');
-  // the valance: scalloped hem hanging below the front edge
-  const hem = [];
-  for (let i = 0; i <= 28; i++) {
-    const u = i / 28, top = map(u, 1), k = cam.focal / cam.project([lerp(x0, x1, u), 2, FRONT - out])[2];
-    const s = Math.floor(u * stripes);
-    const scal = [top[0], top[1] + (.22 + .06 * Math.abs(Math.sin(u * stripes * Math.PI))) * k];
-    hem.push({ top, bot: scal, s });
-  }
-  for (let i = 0; i < hem.length - 1; i++) { const a = hem[i], b = hem[i + 1]; fill(ctx, [a.top, b.top, b.bot, a.bot], a.s % 2 ? '#c8c4b0' : '#244a38'); }
-  // the iron arms
-  for (const x of [x0 + .1, x1 - .1]) { const a = P([x, 2.0, FRONT]), b = map((x - x0) / (x1 - x0), 1); ctx.strokeStyle = '#1a1a1e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
-  return hem.map(h => h.bot);
+}
+
+function building(scene, make, rnd) {
+  const brick = painted(make, 256, 128, (c, w, h) => { c.fillStyle = '#3c3836'; c.fillRect(0, 0, w, h); for (let r = 0; r < 16; r++) for (let x = (r % 2) * -10; x < w; x += 20 + rnd() * 4) { c.fillStyle = `rgb(${92 + (rnd() - .5) * 30},${70 + (rnd() - .5) * 20},${62 + (rnd() - .5) * 16})`; c.fillRect(x + 1, r * 8 + 1, 18, 6); } });
+  brick.wrapS = brick.wrapT = THREE.RepeatWrapping; brick.repeat.set(4, 2);
+  box(scene, [1.5, 3.1, FRONT + .2], [9, 3.9, .4], new THREE.MeshStandardMaterial({ map: brick, roughness: 1 }));
+  box(scene, [1.4, 4.4, FRONT - .01], [1.6, 1.8, .02], mat(0x1a1e28, { roughness: .2, metalness: .3 }));
+  for (const [x, y, w, h] of [[1.4, 6.18, 1.7, .06], [1.4, 4.36, 1.7, .06], [.6, 4.4, .06, 1.8], [2.2, 4.4, .06, 1.8], [1.4, 5.28, 1.6, .05]]) box(scene, [x, y, FRONT - .03], [w, h, .05], mat(0xc8c4b8, { roughness: .6 }));
+  // painted timber front with the window and door cut through it
+  const timber = mat(0xa8b0a4, { roughness: .6 });
+  const face = new THREE.Shape([new THREE.Vector2(-2.2, 0), new THREE.Vector2(5.2, 0), new THREE.Vector2(5.2, 3.1), new THREE.Vector2(-2.2, 3.1)]);
+  for (const [x0, y0, x1, y1] of [[-1.6, .55, 3.3, 2.5], [3.9, 0, 4.7, 2.4]]) face.holes.push(new THREE.Path([new THREE.Vector2(x0, y0), new THREE.Vector2(x0, y1), new THREE.Vector2(x1, y1), new THREE.Vector2(x1, y0)]));
+  const front = new THREE.Mesh(new THREE.ExtrudeGeometry(face, { depth: .12, bevelEnabled: false }), timber); front.position.z = -(FRONT + .12); front.castShadow = front.receiveShadow = true; scene.add(front);
+  const fascia = painted(make, 512, 40, (c, w, h) => { c.fillStyle = '#2e4a3c'; c.fillRect(0, 0, w, h); c.fillStyle = '#d8c890'; c.font = 'italic 26px serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('Hollyhock · Flowers', w / 2, h / 2); });
+  box(scene, [1.5, 2.6, FRONT - .04], [7.4, .5, .08], [mat(0x2e4a3c), mat(0x2e4a3c), mat(0x2e4a3c), mat(0x2e4a3c), new THREE.MeshStandardMaterial({ map: fascia, roughness: .6 }), mat(0x2e4a3c)]);
+  for (const x of [-2.2, -1.7, 3.3, 3.8, 4.7]) box(scene, [x + .07, 0, FRONT - .04], [.14, 2.6, .08], mat(0xb8c0b4, { roughness: .6 }));
+  box(scene, [.85, .55, FRONT - .02], [.06, 1.95, .05], mat(0xb8c0b4));
+  box(scene, [4.3, 0, FRONT + .05], [.8, 1.2, .05], mat(0x2e4a3c, { roughness: .6 }));
+  box(scene, [4.3, 1.2, FRONT + .05], [.8, 1.2, .05], mat(0x141a1c, { roughness: .1, metalness: .3, transparent: true, opacity: .7 }));
+  box(scene, [4.05, 1.0, FRONT - .02], [.03, .2, .03], mat(0xc8a050, { metalness: .9, roughness: .3 }));
+  box(scene, [-.15, .55, FRONT - .015], [4.9, 1.95, .01], mat(0xaab4be, { roughness: .05, transparent: true, opacity: .12 }), { cast: false });   // misted glass
+}
+
+// Inside: the floor, a back wall, the glowing cooler with shelves and its buckets, more buckets by the window.
+function inside(scene, rnd, list) {
+  box(scene, [1, -.01, FRONT + 2], [7, .01, 4], mat(0x1a1c1e, { roughness: .8 }));
+  box(scene, [1, 0, FRONT + 3.3], [7, 3, .1], mat(0x1e2224, { roughness: 1 }));
+  box(scene, [.6, .1, FRONT + 3.2], [2, 2.1, .05], new THREE.MeshBasicMaterial({ color: 0x9ac8b8 }), { cast: false });
+  for (let s = 1; s < 4; s++) box(scene, [.6, .1 + s * .52, FRONT + 3.1], [2, .03, .3], mat(0x3a4a46));
+  stage.lamp(scene, [.6, 1.2, FRONT + 2.6], { color: 0xaee6d2, intensity: 5, distance: 5, decay: 1.4 });
+  const kinds = [['#c83a4a', '#a8283a'], ['#e8c040', '#f0d060'], ['#f0e8e0', '#e8dcd0'], ['#7a9a8a', '#8aaa9a'], ['#d86aa0', '#c85a90'], ['#8a3aa8', '#7a2a98']];
+  for (let i = 0; i < 6; i++) bucket(scene, rnd, [lerp(-.25, 1.45, (i % 3) / 2), i < 3 ? 1.15 : .15, FRONT + 2.95], kinds[i], list, .9);
+  for (let i = 0; i < 6; i++) bucket(scene, rnd, [lerp(-1.3, 3, i / 5) + (rnd() - .5) * .2, 0, FRONT + .8 + (i % 2) * .4], kinds[(i + 2) % 6], list);
+}
+
+// The awning: striped canvas sloping out and sagging between its arms, a scalloped valance, iron arms.
+function awning(scene, make) {
+  const stripes = painted(make, 280, 16, (c, w, h) => { for (let s = 0; s < 14; s++) { c.fillStyle = s % 2 ? '#d8d4c0' : '#2e5a44'; c.fillRect(s * 20, 0, 20, h); } });
+  const g = new THREE.PlaneGeometry(1, 1, 28, 6), pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const u = pos.getX(i) + .5, v = .5 - pos.getY(i), [x, y, z] = awningAt(u, v); pos.setXYZ(i, x, y, -z); }
+  g.computeVertexNormals();
+  const canvas = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: stripes, roughness: .85, side: THREE.DoubleSide })); canvas.castShadow = canvas.receiveShadow = true; scene.add(canvas);
+  const scallop = painted(make, 280, 32, (c, w, h) => { for (let s = 0; s < 14; s++) { c.fillStyle = s % 2 ? '#c8c4b0' : '#244a38'; c.beginPath(); c.moveTo(s * 20, 0); c.lineTo(s * 20 + 20, 0); c.lineTo(s * 20 + 20, h * .6); c.quadraticCurveTo(s * 20 + 10, h * 1.25, s * 20, h * .6); c.fill(); } });
+  const vg = new THREE.PlaneGeometry(1, 1, 28, 1), vp = vg.attributes.position;
+  for (let i = 0; i < vp.count; i++) { const u = vp.getX(i) + .5, top = vp.getY(i) > 0, [x, y, z] = awningAt(u, 1); vp.setXYZ(i, x, top ? y : y - .26, -z); }
+  vg.computeVertexNormals();
+  const valance = new THREE.Mesh(vg, new THREE.MeshStandardMaterial({ map: scallop, transparent: true, alphaTest: .5, roughness: .85, side: THREE.DoubleSide })); valance.castShadow = true; scene.add(valance);
+  for (const u of [.02, .98]) { const [x, y, z] = awningAt(u, 1); const arm = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(new THREE.Vector3(x, 2.0, -FRONT), new THREE.Vector3(x, y, -z)), 1, .015, 6), mat(0x1a1a1e, { metalness: .6 })); scene.add(arm); }
+}
+
+function street(scene, make, rnd, list) {
+  const flags = painted(make, 64, 64, (c, w, h) => { c.fillStyle = '#2a2e34'; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(0,0,0,.55)'; c.fillRect(0, 0, w, 2); c.fillRect(0, 0, 2, h); });
+  flags.wrapS = flags.wrapT = THREE.RepeatWrapping; flags.repeat.set(20, 10);
+  box(scene, [2, -.05, FRONT / 2 - 1], [12, .05, FRONT + 4], new THREE.MeshStandardMaterial({ map: flags, roughness: .2, metalness: .15 }));
+  const mums = [['#e6c850', '#f0d868'], ['#f0ece0', '#e8e4d4'], ['#c85a3c', '#d86a4a'], ['#dc8ca0', '#e8a0b0']];
+  for (let i = 0; i < 4; i++) bucket(scene, rnd, [-1.4 + i * .55, 0, FRONT - .45], mums[i], list, 1.2);
+  // the chalkboard A-frame by the door
+  const chalk = painted(make, 128, 192, (c, w, h) => { c.fillStyle = '#1e2420'; c.fillRect(0, 0, w, h); c.fillStyle = 'rgba(230,230,220,.8)'; c.font = '20px serif'; c.textAlign = 'center'; ['tulips', 'peonies', 'open 7am'].forEach((t, i) => c.fillText(t, w / 2, 50 + i * 40)); });
+  const sign = new THREE.Group();
+  const board = new THREE.Mesh(new THREE.BoxGeometry(.5, .8, .03), [mat(0x5a3e26), mat(0x5a3e26), mat(0x5a3e26), mat(0x5a3e26), new THREE.MeshStandardMaterial({ map: chalk, roughness: .9 }), mat(0x5a3e26)]);
+  board.position.set(0, .4, .12); board.rotation.x = -.18; sign.add(board);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(.5, .8, .03), mat(0x5a3e26)); back.position.set(0, .4, -.12); back.rotation.x = .18; sign.add(back);
+  sign.traverse(o => { o.castShadow = o.receiveShadow = true; });
+  sign.position.set(3.2, 0, -(FRONT - .7)); sign.rotation.y = .3; scene.add(sign);
 }
 
 function createScene(createCanvas) {
   const make = createCanvas;
   const rnd = paint.seeded(73011);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0x6a7488, 0x1a1c20, 1.5));
+  stage.spot(scene, [-7, 5.5, 1], [1, 0, FRONT - .5], { color: 0xffb060, intensity: 160, angle: .7, penumbra: .8, decay: 2 }).shadow.mapSize.set(2048, 2048);
+  const list = [];
+  building(scene, make, rnd);
+  inside(scene, rnd, list);
+  awning(scene, make);
+  street(scene, make, rnd, list);
+  blooms(scene, list);
+  const cam = stage.camera(VIEW);
+  const shop = stage.render(make, scene, cam, { exposure: 1.25, environment: [[0xaee6d2, [.6, 1.2, FRONT + 2.5], 1.2], [0xffb060, [-7, 5, 1], 1.5]] });
+  stage.dispose(scene);
   const plate = make(W, H), ctx = plate.getContext('2d');
-  shopfront(ctx, rnd);
-  const coolAt = interior(ctx, rnd);
-  // pavement: wet flags reflecting the cooler and the street lamp off frame
-  fill(ctx, [P([-2.5, 0, 1.2]), P([8, 0, 1.2]), P([8, 0, FRONT]), P([-4, 0, FRONT])], vertical(ctx, on(0, 0)[1], H, [[0, '#2a2e34'], [1, '#14161a']]));
-  for (let z = 1.2; z < FRONT; z += .6) { ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(...P([-2.5, 0, z])); ctx.lineTo(...P([8, 0, z])); ctx.stroke(); }
-  for (let x = -2.4; x < 8; x += .6) { ctx.beginPath(); ctx.moveTo(...P([x, 0, 1.2])); ctx.lineTo(...P([x, 0, FRONT])); ctx.stroke(); }
-  const hem = awning(ctx, rnd);
-  // outside buckets of chrysanthemums and the chalkboard sign
-  for (let i = 0; i < 4; i++) {
-    const at = [-1.4 + i * .55, 0, FRONT - .45], b = P(at), k = cam.focal / cam.project(at)[2];
-    fill(ctx, [[b[0] - .17 * k, b[1] - .32 * k], [b[0] + .17 * k, b[1] - .32 * k], [b[0] + .13 * k, b[1]], [b[0] - .13 * k, b[1]]], '#7a8288');
-    ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(b[0] - .12 * k, b[1] - .3 * k, .05 * k, .28 * k);
-    const col = [[230, 200, 80], [240, 236, 220], [200, 90, 60], [220, 140, 160]][i];
-    for (let f = 0; f < 22; f++) { const x = b[0] + (rnd() - .5) * .34 * k, y = b[1] - (.36 + rnd() * .16) * k; ctx.fillStyle = shade(col, (rnd() - .5) * 36); ctx.beginPath(); ctx.arc(x, y, .035 * k, 0, TAU); ctx.fill(); }
-  }
-  const sg = [3.2, 0, FRONT - .7], sb = P(sg), sk = cam.focal / cam.project(sg)[2];
-  fill(ctx, [[sb[0] - .3 * sk, sb[1]], [sb[0] - .22 * sk, sb[1] - .9 * sk], [sb[0] + .22 * sk, sb[1] - .9 * sk], [sb[0] + .3 * sk, sb[1]]], '#5a3e26');
-  fill(ctx, [[sb[0] - .24 * sk, sb[1] - .1 * sk], [sb[0] - .18 * sk, sb[1] - .82 * sk], [sb[0] + .18 * sk, sb[1] - .82 * sk], [sb[0] + .24 * sk, sb[1] - .1 * sk]], '#1e2420');
-  ctx.fillStyle = 'rgba(230,230,220,.75)'; ctx.font = `${Math.round(.08 * sk)}px serif`; ctx.textAlign = 'center';
-  ['tulips', 'peonies', 'open 7am'].forEach((t, i) => ctx.fillText(t, sb[0], sb[1] - (.66 - i * .16) * sk));
-  paint.applyTexture(ctx, make, 7301, .34, 0, 0, W, H, true);
-  paint.lighting(make, { ambient: [.52, .56, .66], lights: [paint.LIGHT.lamp(coolAt[0], coolAt[1], .3, 500, 400, [.85, 1.1, 1]), paint.LIGHT.lamp(-200, 400, .35, 900, 700, [1.3, 1, .65])] })(ctx);
+  ctx.fillStyle = '#16181e'; ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(shop, 0, 0);
   // reflection of the lit window in the wet pavement
+  const top = stage.toScreen(cam, [0, 0, FRONT])[1];
   const refl = make(W, H), rc = refl.getContext('2d');
-  rc.save(); rc.translate(0, on(0, 0)[1] * 2); rc.scale(1, -1); rc.globalAlpha = .28; rc.drawImage(plate, 0, 0); rc.restore();
-  const top = on(0, 0)[1];
-  const drops = hem.filter((_, i) => i % 2).map(p => ({ x: p[0], y: p[1], offset: rnd(), turns: 3 + Math.floor(rnd() * 4) }));
+  rc.save(); rc.translate(0, top * 2); rc.scale(1, -1); rc.globalAlpha = .28; rc.drawImage(plate, 0, 0); rc.restore();
+  const drops = Array.from({ length: 14 }, (_, i) => { const p = stage.toScreen(cam, (([x, y, z]) => [x, y - .24, z])(awningAt((i + .5) / 14, 1))); return { x: p[0], y: p[1], offset: rnd(), turns: 3 + Math.floor(rnd() * 4) }; });
   const rain = paint.particles(rnd, 260, { kind: 'rain', near: .15, slant: .1, speed: 1 });
 
   return (target, input) => {

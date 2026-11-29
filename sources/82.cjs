@@ -6,6 +6,7 @@
 // white along the runway, green at the threshold, red beyond the far end, all shrinking into the distance
 // and the flat land beyond. A windsock on its mast swings and fills in the wind. The control tower's
 // lit cab stands off to one side, a beacon on top sweeping its beam round. The sky's lower edge pales.
+// Left 2D: a flat field of lights with the tower and hangar far off; at 6px cells 3D would add nothing visible.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, camera } = paint;
 
