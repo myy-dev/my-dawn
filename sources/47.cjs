@@ -6,6 +6,7 @@
 // moonlight turns to silver along their edges. The ridge line is a soft wave of plumes against a deep blue
 // sky. Wind runs uphill in waves: each tuft bends in turn and its plume flashes brighter as it tilts toward
 // the moon.
+// Left 2D: plumes and grass blades are fine strokes against the moon; 3D would only coarsen them.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, glow, pathOf, shade, camera } = paint;
 

@@ -5,6 +5,7 @@
 // bark is banded with pale lenticels; along the branches the flowers sit in clusters of three or four on
 // short stalks, five notched petals each, white flushed with pink, a red eye at the centre; buds and a
 // few new leaves among them. The boughs rock in the morning air and petals come loose and drift across.
+// Left 2D: blossom sprays against the sky; it reads best as painted light.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, glow, shade } = paint;
 

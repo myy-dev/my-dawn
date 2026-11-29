@@ -4,74 +4,54 @@
 // Old stone steps climbing a wooded slope into fog. Each step is a slab of its own size, its nose worn
 // round, moss in the risers' joints; they turn a little as they climb and vanish into white. Cedars stand
 // on both sides, straight and tall, their lower trunks dark and their tops lost. The fog moves slowly up the
-// slope, swallowing and giving back the upper steps; a breath of wind stirs the ferns beside the stairs.
+// slope in banks; ferns at the foot of the steps sway in a breath of air.
+// The slope, the steps (each its own slab, moss at its foot) and the cedars are 3D and fade into the fog
+// with distance. The banks of fog climbing the slope and the swaying ferns are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, shade, camera, wobble, v3 } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow, shade } = paint;
+const { THREE, box, cyl, mat, painted } = stage;
 
-
-const cam = camera({ x: 0, y: 1.5, z: 0, yaw: 0, pitch: .16, focal: 1050, cx: 960, cy: 640 });
-const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
+const VIEW = { x: 0, y: 1.5, z: 0, yaw: 0, pitch: .16, focal: 1050, cx: 960, cy: 640 };
 const slope = z => Math.max(0, z - 1.5) * .55;
 const stairAt = t => [Math.sin(t * 2.4) * .9, 0, lerp(1.6, 26, t)];
-const FOG = [196, 202, 200];
-const fogAt = z => Math.min(.96, 1 - Math.exp(-Math.max(0, z - 2) / 9));
 
-function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
-function vertical(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  stops.forEach(([t, c]) => g.addColorStop(t, c));
-  return g;
+function hillside(scene, make, rnd) {
+  const litter = painted(make, 256, 256, (c, w, h) => { c.fillStyle = '#3a4430'; c.fillRect(0, 0, w, h); for (let i = 0; i < 900; i++) { c.fillStyle = shade(rnd() < .6 ? [50, 70, 40] : [90, 76, 52], (rnd() - .5) * 30, .8); c.beginPath(); c.ellipse(rnd() * w, rnd() * h, 2 + rnd() * 4, 1 + rnd() * 1.5, rnd() * 3, 0, TAU); c.fill(); } });
+  litter.wrapS = litter.wrapT = THREE.RepeatWrapping; litter.repeat.set(10, 16);
+  const g = new THREE.PlaneGeometry(40, 40, 20, 60); g.rotateX(-Math.PI / 2);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) { const z = -pos.getZ(i) + 18; pos.setXYZ(i, pos.getX(i), slope(z) - .05 + .15 * paint.noise(pos.getX(i) / 3, z / 3, 2), -z); }
+  g.computeVertexNormals();
+  const ground = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: litter, roughness: 1 })); ground.receiveShadow = true; scene.add(ground);
 }
 
-function hillside(ctx, rnd) {
-  ctx.fillStyle = vertical(ctx, 0, H, [[0, '#d0d4d0'], [.5, '#a4aca4'], [1, '#2a3226']]);
-  ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < 4000; i++) {
-    const z = 1 + rnd() ** 1.4 * 26, x = (rnd() - .5) * z * 2.4, s = cam.project([x, slope(z), z]); if (s[2] <= 0) continue;
-    const k = cam.focal / s[2], fog = fogAt(z);
-    ctx.fillStyle = shade(paint.aerial(rnd() < .6 ? [50, 70, 40] : [90, 76, 52], fog, FOG), (rnd() - .5) * 30, .7);
-    ctx.beginPath(); ctx.ellipse(s[0], s[1], (.05 + rnd() * .06) * k, (.02 + rnd() * .02) * k, 0, 0, TAU); ctx.fill();
-  }
-}
-
-function cedar(ctx, rnd, x, z) {
-  const b = cam.project([x, slope(z), z]); if (b[2] <= .5) return;
-  const k = cam.focal / b[2], w = (.3 + rnd() * .2) * k, fog = fogAt(z);
-  const g = ctx.createLinearGradient(b[0] - w, 0, b[0] + w, 0);
-  g.addColorStop(0, shade(paint.aerial([40, 30, 26], fog, FOG))); g.addColorStop(.4, shade(paint.aerial([96, 70, 56], fog, FOG))); g.addColorStop(1, shade(paint.aerial([30, 24, 22], fog, FOG)));
-  fill(ctx, [[b[0] - w * 1.3, b[1]], [b[0] + w * 1.3, b[1]], [b[0] + w * .8, -20], [b[0] - w * .8, -20]], g);
-  // the cedar's stringy bark: long vertical fibres
-  for (let i = 0; i < 12; i++) { const fx = b[0] + (rnd() - .5) * w * 1.6; ctx.strokeStyle = `rgba(20,14,12,${.25 * (1 - fog)})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(fx, b[1]); ctx.lineTo(fx + (rnd() - .5) * 6, -20); ctx.stroke(); }
-}
-
-// Steps: for each, a tread (top face) and a riser (front face), the nose rounded with a highlight.
-function steps(ctx, rnd) {
-  const out = [];
+// The steps: slabs of their own size, a little skewed, a rounded nose, moss along the riser's foot.
+function steps(scene, rnd) {
   for (let i = 0; i < 34; i++) {
-    const t = i / 34, c = stairAt(t), z0 = c[2], z1 = stairAt((i + 1) / 34)[2], y0 = slope(z0), y1 = y0 + .17 + rnd() * .04;
-    const half = .9 + rnd() * .3, skew = (rnd() - .5) * .15;
-    out.push({ c, z0, z1, y0, y1, half, skew, seed: rnd() * 1e6 | 0 });
-  }
-  for (const s of out.slice().reverse()) {
-    const fog = fogAt(s.z0), rr = paint.seeded(s.seed);
-    const riser = [[s.c[0] - s.half, s.y1, s.z0], [s.c[0] + s.half, s.y1 + s.skew * .2, s.z0], [s.c[0] + s.half, s.y0, s.z0], [s.c[0] - s.half, s.y0, s.z0]].map(P);
-    const tread = [[s.c[0] - s.half, s.y1, s.z1 - .05], [s.c[0] + s.half, s.y1 + s.skew * .2, s.z1 - .05], [s.c[0] + s.half, s.y1 + s.skew * .2, s.z0], [s.c[0] - s.half, s.y1, s.z0]].map(P);
-    if ([...riser, ...tread].some(p => !isFinite(p[0]))) continue;
-    const size = Math.abs(riser[1][0] - riser[0][0]);
-    fill(ctx, wobble(tread, Math.max(.5, size * .01), s.seed, Math.max(4, size / 8)), shade(paint.aerial([126, 124, 116], fog, FOG), (rr() - .5) * 20));
-    fill(ctx, wobble(riser, Math.max(.5, size * .012), s.seed + 1, Math.max(4, size / 8)), shade(paint.aerial([66, 66, 62], fog, FOG), (rr() - .5) * 16));
-    ctx.strokeStyle = shade(paint.aerial([200, 200, 190], fog, FOG), 0, .5); ctx.lineWidth = Math.max(1, size * .006);
-    ctx.beginPath(); ctx.moveTo(...riser[0]); ctx.lineTo(...riser[1]); ctx.stroke();
-    // moss along the riser's foot and the step's ends
-    ctx.fillStyle = shade(paint.aerial([64, 96, 44], fog, FOG), 0, .8);
-    for (let m = 0; m < 20; m++) { const u = rr(), x = lerp(riser[3][0], riser[2][0], u), y = lerp(riser[3][1], riser[2][1], u); ctx.fillRect(x, y - rr() * 4, 3, 3); }
+    const c = stairAt(i / 34), z0 = c[2], z1 = stairAt((i + 1) / 34)[2], y0 = slope(z0), h = slope(z1) - y0 + .04 + rnd() * .03, half = .9 + rnd() * .3, skew = (rnd() - .5) * .15;
+    const stone = mat(new THREE.Color().setRGB(.36, .36, .34).offsetHSL(0, 0, (rnd() - .5) * .08), { roughness: .9 });
+    box(scene, [c[0], y0 - .5, (z0 + z1) / 2], [half * 2, .5 + h, z1 - z0 + .05], stone, { rot: [0, skew, 0] });
+    cyl(scene, [c[0] - half, y0 + h - .04, z0], { r: .04, h: half * 2, seg: 8 }, stone, { rot: [0, skew, -Math.PI / 2] });
+    box(scene, [c[0], y0 - .02, z0 - .03], [half * 2, .05, .04], mat(0x40602c, { roughness: 1 }), { rot: [0, skew, 0], cast: false });
   }
 }
 
-function makeFerns(rnd) {
+// A cedar: a tall straight trunk, dark low down, its stringy bark in long fibres, its crown lost in fog.
+function cedars(scene, make, rnd) {
+  const bark = painted(make, 64, 256, (c, w, h) => { c.fillStyle = '#5a4234'; c.fillRect(0, 0, w, h); for (let i = 0; i < 40; i++) { c.strokeStyle = `rgba(20,14,12,${.3 + rnd() * .3})`; c.lineWidth = 1 + rnd() * 2; const x = rnd() * w; c.beginPath(); c.moveTo(x, 0); c.lineTo(x + (rnd() - .5) * 6, h); c.stroke(); } });
+  bark.wrapS = bark.wrapT = THREE.RepeatWrapping; bark.repeat.set(2, 4);
+  const m = new THREE.MeshStandardMaterial({ map: bark, roughness: 1 });
+  for (let i = 0; i < 40; i++) {
+    const z = 2.5 + rnd() ** 1.2 * 26, side = rnd() < .5 ? -1 : 1, x = stairAt((z - 1.6) / 24.4)[0] + side * (2 + rnd() * 6), r = .3 + rnd() * .2;
+    cyl(scene, [x, slope(z) - .2, z], { r: r * 1.3, rTop: r * .8, h: 26, seg: 14 }, m);
+  }
+}
+
+function makeFerns(rnd, P) {
   return Array.from({ length: 16 }, (_, i) => {
     const side = i % 2 ? 1 : -1, z = 1.6 + rnd() * 5, x = stairAt((z - 1.6) / 24.4)[0] + side * (1.3 + rnd() * .8);
-    return { p: P([x, slope(z), z]), k: cam.focal / cam.project([x, 0, z])[2], side, lag: rnd() * TAU, fronds: 5 + Math.floor(rnd() * 4) };
+    return { p: P([x, slope(z), z]), k: VIEW.focal / (z * Math.cos(VIEW.pitch)), side, lag: rnd() * TAU, fronds: 5 + Math.floor(rnd() * 4) };
   });
 }
 function fern(ctx, f, sway) {
@@ -90,22 +70,32 @@ function fern(ctx, f, sway) {
 function createScene(createCanvas) {
   const make = createCanvas;
   const rnd = paint.seeded(54011);
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0xc4cac8, .085);
+  scene.add(new THREE.HemisphereLight(0xdce2e0, 0x3a4030, 2));
+  const soft = new THREE.DirectionalLight(0xe8ece8, .8); soft.position.set(-6, 14, 20); soft.target.position.set(0, 0, -6);
+  soft.castShadow = true; soft.shadow.mapSize.set(2048, 2048); soft.shadow.radius = 4; Object.assign(soft.shadow.camera, { left: -12, right: 12, top: 14, bottom: -14, near: 1, far: 60 });
+  scene.add(soft, soft.target);
+  hillside(scene, make, rnd);
+  steps(scene, rnd);
+  cedars(scene, make, rnd);
+  const cam = stage.camera(VIEW);
+  const P = p => stage.toScreen(cam, p);
+  const slopeImg = stage.render(make, scene, cam, { exposure: 1.1 });
+  stage.dispose(scene);
   const plate = make(W, H), ctx = plate.getContext('2d');
-  hillside(ctx, rnd);
-  const trees = [];
-  for (let i = 0; i < 40; i++) { const z = 2.5 + rnd() ** 1.2 * 26, side = rnd() < .5 ? -1 : 1; trees.push([stairAt((z - 1.6) / 24.4)[0] + side * (2 + rnd() * 6), z]); }
-  for (const [x, z] of trees.sort((a, b) => b[1] - a[1])) cedar(ctx, rnd, x, z);
-  steps(ctx, rnd);
-  paint.applyTexture(ctx, make, 5401, .34, 0, 0, W, H, true);
-  const ferns = makeFerns(rnd);
+  ctx.fillStyle = '#c4cac8'; ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(slopeImg, 0, 0);
+  const ferns = makeFerns(rnd, P);
   // fog banks that climb the slope, wrapping
   const fog = make(W, H * 2), fc = fog.getContext('2d');
   for (let i = 0; i < 50; i++) { const y = rnd() * H * 2; for (const dy of [0, -H * 2, H * 2]) glow(fc, rnd() * W, y + dy, 300 + rnd() * 500, 60 + rnd() * 80, '214,218,214', .2); }
+  const top = P(stairAt(.35))[1];
 
   return (target, input) => {
     const phase = input - Math.floor(input);
     target.drawImage(plate, 0, 0);
-    target.save(); target.beginPath(); target.rect(0, 0, W, P(stairAt(.35))[1]); target.clip();
+    target.save(); target.beginPath(); target.rect(0, 0, W, top); target.clip();
     const y = (phase * H * 2) % (H * 2);
     target.drawImage(fog, 0, -y); target.drawImage(fog, 0, H * 2 - y);
     target.restore();

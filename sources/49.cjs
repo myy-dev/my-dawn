@@ -5,6 +5,7 @@
 // nodding over strap leaves, and through gaps in them we see open water, flat and pale, with a far bank of
 // reeds and a line of willows in the mist. A pair of herons stands in the shallows. The reeds rock in the
 // wind in sheets; small ripples cross the water and the mist drifts.
+// Left 2D: reeds and plumes are fine strokes in mist; 3D would only coarsen them.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, edge, glow, shade } = paint;
 

@@ -6,6 +6,7 @@
 // young fiddlehead is still uncurling. Dew hangs in beads along the edges and catches the cool light that
 // filters down from behind. The forest behind is out of focus: dark trunks, soft green, a few glints. Now
 // and then a bead at a tip grows heavy and drops.
+// Left 2D: ferns' lobes and dew beads are fine line work; in 3D at 6px they'd only lose it.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, glow, pathOf, shade } = paint;
 

@@ -5,6 +5,7 @@
 // hollow in the middle and edged with moss, half buried in fallen fan-shaped leaves. Ginkgos stand on both
 // sides: furrowed grey trunks, branches held up and out, crowns that are clouds of yellow leaves lit gold
 // from the low sun behind them. A stone lantern stands at the bend. Leaves drift down, turning.
+// Left 2D: the ginkgos are clouds of yellow leaves over a path buried in fallen leaves; it is foliage, drawn through the camera already.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, shade, camera, wobble, v3 } = paint;
 const { add, mul, unit } = v3;

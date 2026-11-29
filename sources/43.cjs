@@ -7,6 +7,7 @@
 // or away from us. The opening lights the grove from behind, so each trunk is dark in the middle with a pale
 // rim along both edges, and its shadow stretches across the snow toward the camera. Farther trees sink
 // into blue fog. Snow drifts down slowly.
+// Left 2D: the birches are already planted in metres and drawn through a camera as shaded cylinders with their bark.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, wobble, pathOf, shade, camera, groundShadow } = paint;
 

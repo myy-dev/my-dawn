@@ -4,106 +4,92 @@
 // A small hexagonal pavilion of the old style at the edge of a pond in the woods, before dawn. Six round
 // red-brown pillars on stone footings hold a deep tiled roof whose eaves sweep up at the corners; a railing
 // runs between the pillars and a single paper lantern hangs from the beam, lit. The pond in front holds its
-// reflection and the lantern's light; pines and maples close in behind, dark, with mist low among them.
-// Ripples cross the pond and the lantern sways slightly on its cord.
+// reflection, broken by slow ripples; the woods behind are dark masses against a sky just starting to pale.
+// The pavilion is 3D: the stone base, pillars and footings, railings, beams, and the six-sided roof with
+// its eaves swept up at the corners, lit by the lantern. Its reflection is the same scene rendered upside
+// down. The woods, the ripples, the swaying lantern and its light on the water are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, shade, camera, v3 } = paint;
-const { add } = v3;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow } = paint;
+const { THREE, cyl, mat } = stage;
 
-const cam = camera({ x: 0, y: 1.4, z: 0, yaw: .02, pitch: .03, focal: 1150, cx: 960, cy: 560 });
-const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
-const M = p => P([p[0], -p[1], p[2]]);
-const HORIZON = cam.project([0, 1.4, 1e6])[1];
-const C = [1.2, .5, 16];                           // the pavilion's centre at floor level
-const R = 2.6, PILLAR = 2.6;
+const VIEW = { x: 0, y: 1.4, z: 0, yaw: .02, pitch: .03, focal: 1150, cx: 960, cy: 560 };
+const C = [1.2, .5, 16], R = 2.6, PILLAR = 2.6;                          // the pavilion's centre at floor level
 
-function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
-function vertical(ctx, y0, y1, stops) {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  stops.forEach(([t, c]) => g.addColorStop(t, c));
-  return g;
-}
+const corner = (i, y, out = 0) => { const a = i / 6 * TAU + .25; return [C[0] + Math.cos(a) * R * (1 + out), C[1] + y, C[2] + Math.sin(a) * R * (1 + out)]; };
+const V = ([x, y, z]) => new THREE.Vector3(x, y, -z);
 
-function woods(ctx, rnd) {
-  ctx.fillStyle = vertical(ctx, 0, HORIZON + 40, [[0, '#0a1018'], [.7, '#1a2430'], [1, '#2a3440']]);
-  ctx.fillRect(0, 0, W, HORIZON + 40);
+function woods(ctx, rnd, horizon) {
+  const g = ctx.createLinearGradient(0, 0, 0, horizon + 40); [[0, '#0a1018'], [.7, '#1a2430'], [1, '#2a3440']].forEach(([t, c]) => g.addColorStop(t, c));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, horizon + 40);
   paint.starfield(ctx, rnd, 120, 360);
-  // pines and maples behind, as masses of dark foliage clumps on trunks
   for (let i = 0; i < 70; i++) {
-    const x = rnd() * W, base = HORIZON + 30 + rnd() * 30, h = 260 + rnd() * 300, w = 60 + rnd() * 90;
+    const x = rnd() * W, base = horizon + 30 + rnd() * 30, h = 260 + rnd() * 300, w = 60 + rnd() * 90;
     ctx.strokeStyle = '#0c1210'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(x, base); ctx.lineTo(x + (rnd() - .5) * 20, base - h); ctx.stroke();
     for (let c = 0; c < 8; c++) glow(ctx, x + (rnd() - .5) * w, base - h * (.4 + rnd() * .6), w * (.4 + rnd() * .4), w * (.25 + rnd() * .3), rnd() < .2 ? '40,22,24' : '14,22,20', .9);
   }
-  glow(ctx, W / 2, HORIZON + 30, 1200, 50, '60,70,84', .5);
+  glow(ctx, W / 2, horizon + 30, 1200, 50, '60,70,84', .5);
 }
 
-// The pavilion, drawn through projector `Q` (the camera or its reflection in the pond).
-function pavilion(ctx, rnd, Q) {
-  const corner = i => { const a = i / 6 * TAU + .25; return [Math.cos(a) * R, Math.sin(a) * R]; };
-  const pt = (i, y, out = 0) => { const [x, z] = corner(i); return add(C, [x * (1 + out), y, z * (1 + out)]); };
-  // platform: a stone base with a timber edge
-  fill(ctx, [0, 1, 2, 3, 4, 5].map(i => Q(pt(i, 0, .12))), '#3a3834');
-  fill(ctx, [0, 1, 2].flatMap(i => [Q(pt(i, 0, .12))]).concat([2, 1, 0].map(i => Q(pt(i, -.5, .14)))), '#2a2826');
-  // pillars on stone footings, round, lit from inside by the lantern
-  for (const i of [0, 1, 2, 3, 4, 5]) {
-    const base = Q(pt(i, 0)), top = Q(pt(i, PILLAR)), w = Math.max(3, 260 / cam.project(pt(i, 0))[2]);
-    const g = ctx.createLinearGradient(base[0] - w, 0, base[0] + w, 0);
-    g.addColorStop(0, '#3a1a14'); g.addColorStop(.5, '#7a3a26'); g.addColorStop(1, '#2a120e');
-    fill(ctx, [[base[0] - w, base[1]], [base[0] + w, base[1]], [top[0] + w * .9, top[1]], [top[0] - w * .9, top[1]]], g);
-    fill(ctx, [[base[0] - w * 1.5, base[1]], [base[0] + w * 1.5, base[1]], [base[0] + w * 1.3, base[1] - w], [base[0] - w * 1.3, base[1] - w]], '#5a5850');
+function pavilion(scene) {
+  const g = new THREE.Group(); scene.add(g);
+  const add = m => { m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  const stone = mat(0x3a3834, { roughness: .9 }), red = mat(0x7a3a26, { roughness: .6 }), dark = mat(0x3a1c14, { roughness: .7 });
+  const base = add(new THREE.Mesh(new THREE.CylinderGeometry(R * 1.12, R * 1.14, .5, 6), stone)); base.rotation.y = -.25; base.position.copy(V([C[0], C[1] - .25, C[2]]));
+  for (let i = 0; i < 6; i++) {
+    const [x, , z] = corner(i, 0);
+    cyl(g, [x, C[1], z], { r: .18, rTop: .15, h: .14, seg: 12 }, mat(0x5a5850, { roughness: .9 }));
+    cyl(g, [x, C[1] + .14, z], { r: .12, rTop: .11, h: PILLAR - .14, seg: 16 }, red);
+    const a = V(corner(i, PILLAR)), b = V(corner(i + 1, PILLAR));
+    add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(a, b), 1, .09, 6), dark));
   }
-  // railing between the front pillars
-  for (const [a, b] of [[0, 1], [1, 2], [5, 0]]) {
-    for (const h of [.5, .8]) { ctx.strokeStyle = '#4a2418'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...Q(pt(a, h))); ctx.lineTo(...Q(pt(b, h))); ctx.stroke(); }
-    for (let k = 1; k < 6; k++) { const p = v3.lerp(pt(a, .5), pt(b, .5), k / 6); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(...Q(p)); ctx.lineTo(...Q(add(p, [0, .3, 0]))); ctx.stroke(); }
-  }
-  // beams, then the roof: six curved planes rising to a finial, eaves swept up at the corners
-  for (let i = 0; i < 6; i++) { ctx.strokeStyle = '#3a1c14'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(...Q(pt(i, PILLAR))); ctx.lineTo(...Q(pt(i + 1, PILLAR))); ctx.stroke(); }
-  const apex = add(C, [0, PILLAR + 2.1, 0]);
-  // the eave runs nearly straight along each side and sweeps up only near the corners
-  const eave = (i, t) => { const p = v3.lerp(pt(i, PILLAR + .25, .42), pt(i + 1, PILLAR + .25, .42), t), lift = .7 * (Math.abs(t - .5) * 2) ** 5; return add(p, [0, lift, 0]); };
-  const order = [0, 1, 2, 3, 4, 5].sort((a, b) => pt(b, 0)[2] - pt(a, 0)[2]);
-  for (const i of order) {
-    const pts = [];
-    for (let k = 0; k <= 12; k++) pts.push(Q(eave(i, k / 12)));
-    const face = pts.concat([Q(apex)]);
-    const lit = .3 + .4 * Math.max(0, -Math.sin((i + .5) / 6 * TAU + .25));
-    fill(ctx, face, shade([30 + lit * 24, 32 + lit * 24, 38 + lit * 26]));
-    // the eave's thickness and the rafter ends under it
-    const under = pts.map(([x, y]) => [x, y + 9]);
-    fill(ctx, pts.concat(under.slice().reverse()), '#1c1414');
-    for (let k = 1; k < 12; k++) { const p = under[k]; ctx.fillStyle = '#5a2a1e'; ctx.fillRect(p[0] - 1.5, p[1] - 6, 3, 6); }
-    // the hip ridge from this corner up to the finial, capped with round tiles
-    ctx.strokeStyle = '#1a1a1e'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(...pts[0]); ctx.quadraticCurveTo((pts[0][0] + Q(apex)[0]) / 2, (pts[0][1] + Q(apex)[1]) / 2 + 12, ...Q(apex)); ctx.stroke();
-    // tile rows: curves following the eave, closer together toward the top
-    for (let r = 1; r < 7; r++) {
-      const t = r / 7; ctx.strokeStyle = 'rgba(10,10,14,.5)'; ctx.lineWidth = 1;
-      ctx.beginPath(); pts.forEach((p, k) => { const a = Q(apex), x = lerp(p[0], a[0], t), y = lerp(p[1], a[1], t); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke();
+  for (const [i, j] of [[0, 1], [1, 2], [5, 0]]) for (const h of [.5, .8]) add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(V(corner(i, h)), V(corner(j, h))), 1, .025, 5), mat(0x4a2418)));
+  // the roof: six faces from an eave swept up at the corners to the finial, rafter ends under the eave
+  const apex = [C[0], C[1] + PILLAR + 2.1, C[2]];
+  const eave = (i, t) => { const a = corner(i, PILLAR + .25, .42), b = corner(i + 1, PILLAR + .25, .42), lift = .7 * (Math.abs(t - .5) * 2) ** 5; return [lerp(a[0], b[0], t), lerp(a[1], b[1], t) + lift, lerp(a[2], b[2], t)]; };
+  const tiles = mat(0x30323a, { roughness: .8, side: THREE.DoubleSide });
+  for (let i = 0; i < 6; i++) {
+    const geo = new THREE.PlaneGeometry(1, 1, 12, 8), pos = geo.attributes.position, uv = geo.attributes.uv;
+    for (let k = 0; k < pos.count; k++) {
+      const t = uv.getX(k), v = uv.getY(k), e = eave(i, t), sag = .25 * Math.sin(Math.PI * v) * (1 - Math.abs(t - .5));
+      pos.setXYZ(k, lerp(e[0], apex[0], v), lerp(e[1], apex[1], v ** 1.15) - sag, -lerp(e[2], apex[2], v));
     }
-    ctx.strokeStyle = 'rgba(200,190,170,.3)'; ctx.lineWidth = 2; ctx.beginPath(); pts.forEach((p, k) => (k ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke();
+    geo.computeVertexNormals();
+    add(new THREE.Mesh(geo, tiles));
+    add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 13 }, (_, k) => V(eave(i, k / 12)))), 24, .07, 5), mat(0x1c1414)));
+    const hip = new THREE.QuadraticBezierCurve3(V(eave(i, 0)), V([lerp(eave(i, 0)[0], apex[0], .5), lerp(eave(i, 0)[1], apex[1], .5) - .2, lerp(eave(i, 0)[2], apex[2], .5)]), V(apex));
+    add(new THREE.Mesh(new THREE.TubeGeometry(hip, 16, .06, 6), mat(0x1a1a1e)));
+    for (let k = 1; k < 12; k++) { const p = eave(i, k / 12); cyl(g, [p[0], p[1] - .14, p[2]], { r: .025, h: .1, seg: 5 }, mat(0x5a2a1e), { cast: false }); }
   }
-  const fin = Q(apex); ctx.strokeStyle = '#2a2420'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(...fin); ctx.lineTo(fin[0], fin[1] - 26); ctx.stroke();
-  return add(C, [0, PILLAR - .55, 0]);
+  cyl(g, apex, { r: .04, h: .5, seg: 6 }, mat(0x2a2420));
+  // the lantern's light, from under the beam
+  const lamp = new THREE.PointLight(0xffb468, 6, 10, 1.6); lamp.position.copy(V([C[0], C[1] + PILLAR - .55, C[2]])); lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); scene.add(lamp);
+  return [C[0], C[1] + PILLAR - .55, C[2]];
 }
 
 function createScene(createCanvas) {
   const make = createCanvas;
   const rnd = paint.seeded(55011);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0x4a5468, 0x101418, 1.2));
+  const sky = new THREE.DirectionalLight(0x6a7a98, .5); sky.position.set(-4, 8, 20); scene.add(sky);
+  const lantern3 = pavilion(scene);
+  const cam = stage.camera(VIEW);
+  const P = p => stage.toScreen(cam, p);
+  const built = stage.render(make, scene, cam, { exposure: 1.3 });
+  scene.scale.y = -1;                                                     // the same pavilion upside down: its reflection
+  const reflection = stage.render(make, scene, cam, { exposure: 1.1 });
+  stage.dispose(scene);
+  const rc = reflection.getContext('2d'); rc.globalCompositeOperation = 'source-atop'; rc.fillStyle = 'rgba(6,10,16,.5)'; rc.fillRect(0, 0, W, H);
+  const horizon = P([0, VIEW.y, 1e5])[1];
   const plate = make(W, H), ctx = plate.getContext('2d');
-  woods(ctx, rnd);
-  // the pond: dark, reflecting the woods and the pavilion
-  ctx.fillStyle = vertical(ctx, HORIZON, H, [[0, '#1a2228'], [1, '#06090c']]);
-  ctx.fillRect(0, HORIZON + 30, W, H);
-  const reflection = make(W, H), rc = reflection.getContext('2d');
-  pavilion(rc, paint.seeded(5502), M);
-  rc.globalCompositeOperation = 'source-atop'; rc.fillStyle = 'rgba(6,10,16,.5)'; rc.fillRect(0, 0, W, H);
-  const lantern3 = pavilion(ctx, paint.seeded(5502), P);
-  // the bank: grass and stones between pavilion and water
-  for (let i = 0; i < 400; i++) { const x = rnd() * W, y = HORIZON + 26 + rnd() * 12, h = 6 + rnd() * 20; ctx.strokeStyle = 'rgba(20,30,24,.9)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - .5) * 6, y - h); ctx.stroke(); }
-  paint.applyTexture(ctx, make, 5501, .34, 0, 0, W, H, true);
-  const L = P(lantern3), hook = P(add(lantern3, [0, .45, 0])), Lm = M(lantern3);
-  paint.lighting(make, { skyline: HORIZON - 200, skyFade: 400, ambient: [.56, .6, .7], lights: [paint.LIGHT.lamp(L[0], L[1] + 40, .65, 380, 320), paint.LIGHT.lamp(Lm[0], Lm[1], .3, 200, 260)] })(ctx);
-  const waterTop = HORIZON + 30;
+  woods(ctx, rnd, horizon);
+  const pond = ctx.createLinearGradient(0, horizon, 0, H); pond.addColorStop(0, '#1a2228'); pond.addColorStop(1, '#06090c');
+  ctx.fillStyle = pond; ctx.fillRect(0, horizon + 30, W, H);
+  ctx.drawImage(built, 0, 0);
+  for (let i = 0; i < 400; i++) { const x = rnd() * W, y = horizon + 26 + rnd() * 12, h = 6 + rnd() * 20; ctx.strokeStyle = 'rgba(20,30,24,.9)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - .5) * 6, y - h); ctx.stroke(); }
+  const L = P(lantern3), hook = P([lantern3[0], lantern3[1] + .45, lantern3[2]]), Lm = P([lantern3[0], -lantern3[1], lantern3[2]]);
+  const waterTop = horizon + 30;
 
   return (target, input) => {
     const phase = input - Math.floor(input);

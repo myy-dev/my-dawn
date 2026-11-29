@@ -5,6 +5,7 @@
 // green going grey-gold with age, banded by nodes at its own spacing, leaning a little. Behind them the
 // grove thins toward a pale opening; shafts of light slant through the mist between the stems. Up high the
 // leaf sprays hang in feathered clusters, and the wind sways the tall culms, the far ones more slowly.
+// Left 2D: the culms are already camera-projected shaded tubes, and the near ones bend in the wind every frame.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, shade, camera, v3 } = paint;
 const { add, unit } = v3;

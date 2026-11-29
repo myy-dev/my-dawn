@@ -5,6 +5,7 @@
 // grey limbs fork and fork again, holding sprays of five- and seven-lobed leaves gone crimson, orange and
 // a few still green; the leaves nearest us are large and translucent where the moonlight comes through,
 // the farther ones are dark shapes against the sky. A few leaves let go and spin down. The branches rock.
+// Left 2D: a canopy of translucent leaves against the sky; it reads best as painted light.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, glow, shade } = paint;
 

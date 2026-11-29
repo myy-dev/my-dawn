@@ -6,6 +6,7 @@
 // them arch slender stems, each hung with a row of small white bells that grow from bud at the tip to full
 // flower at the bottom, their rims flaring in six points. Behind, out of focus, a thread of forest stream
 // glints over stones. The stems nod in the faint air; the stream's light shivers.
+// Left 2D: leaf blades and tiny bells are fine line work; in 3D at 6px they'd only lose it.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, shade } = paint;
 

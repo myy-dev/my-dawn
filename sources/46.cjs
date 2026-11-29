@@ -6,6 +6,7 @@
 // the stems and a seed head. The meadow behind is a soft blur of gold and green. The air moves: the web
 // breathes in and out a little and the stems sway with it, and the beads flicker as the angle to the sun
 // changes.
+// Left 2D: a web of dew-lit threads is all line and light; there are no solid objects to build.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow } = paint;
 

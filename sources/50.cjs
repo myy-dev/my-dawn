@@ -6,6 +6,7 @@
 // low down; the branches reach out nearly level in the pine's way, each ending in dense tufts of needles
 // that fan out like brushes. Below, the ridge drops into a valley full of mist, layered ridges beyond.
 // The needles stir in the night wind; the mist creeps along the valley.
+// Left 2D: the pine is a silhouette against the moon; 3D would add nothing visible.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, shade, wobble } = paint;
 
