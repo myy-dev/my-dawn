@@ -198,3 +198,71 @@ test('rain streaks wrap only after their whole length has left the frame', () =>
     assert.ok(lowest - p.len >= 1080, `streak of length ${p.len} wraps with its tail at ${lowest - p.len}`);
   }
 });
+
+// ---- pixel art ----
+test('quantizePixels keeps every channel on the 12 tone steps and leaves alpha alone', () => {
+  const w = 8, h = 8, data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < data.length; i++) data[i] = (i * 37) % 256;
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  paint.quantizePixels(data, w, h);
+  const steps = new Set(Array.from({ length: 12 }, (_, k) => Math.round(Math.pow(k / 11, 2) * 255)));
+  for (let i = 0; i < data.length; i++) assert.ok(i % 4 === 3 ? data[i] === 255 : steps.has(data[i]), `index ${i} = ${data[i]}`);
+});
+
+test('quantizePixels keeps pure black and pure white', () => {
+  const data = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
+  paint.quantizePixels(data, 2, 2);
+  assert.deepStrictEqual(Array.from(data), [0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
+});
+
+test('quantizePixels keeps several steps in a dark night-sky ramp', () => {
+  const w = 64, data = new Uint8ClampedArray(w * 4);
+  for (let x = 0; x < w; x++) { data[x * 4] = data[x * 4 + 1] = data[x * 4 + 2] = Math.round(x / (w - 1) * 40); data[x * 4 + 3] = 255; }
+  paint.quantizePixels(data, w, 1);
+  assert.ok(new Set(Array.from(data).filter((_, i) => i % 4 === 0)).size >= 3);
+});
+
+test('quantizePixels dithers by grid position only, so repeated frames are identical', () => {
+  const make = () => { const d = new Uint8ClampedArray(16 * 16 * 4); for (let i = 0; i < d.length; i++) d[i] = i % 4 === 3 ? 255 : 90; return d; };
+  const a = make(), b = make();
+  paint.quantizePixels(a, 16, 16); paint.quantizePixels(b, 16, 16);
+  assert.deepStrictEqual(a, b);
+  // the 4x4 pattern repeats: pixel (x, y) equals pixel (x + 4, y + 4)
+  for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) assert.strictEqual(a[(y * 16 + x) * 4], a[((y + 4) * 16 + x + 4) * 4]);
+});
+
+// A canvas that records, per call: which canvas (by size) it was made on, the call, its arguments and the
+// context's imageSmoothingEnabled at that moment.
+function recordingCanvas() {
+  const log = [];
+  const make = (w, h) => {
+    const canvas = { width: w, height: h };
+    const state = { imageSmoothingEnabled: true };
+    const ctx = new Proxy({ canvas }, {
+      get(t, k) {
+        if (k in t) return t[k];
+        if (k in state) return state[k];
+        if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
+        if (k === 'getImageData') return (x, y, gw, gh) => { log.push({ on: [w, h], call: k, args: [x, y, gw, gh] }); return { width: gw, height: gh, data: new Uint8ClampedArray(gw * gh * 4) }; };
+        return (...args) => log.push({ on: [w, h], call: k, args: args.map(a => (a && a.width ? [a.width, a.height] : a)), smoothing: state.imageSmoothingEnabled });
+      },
+      set(t, k, v) { state[k] = v; return true; },
+    });
+    canvas.getContext = () => ctx;
+    return canvas;
+  };
+  return { make, log };
+}
+
+test('the finish ends by turning the frame into 6px pixel art, with no film grain', () => {
+  const { make, log } = recordingCanvas();
+  const main = make(1920, 1080).getContext('2d');
+  paint.finished(() => () => {})(make)(main, .3);
+  const shrink = log.find(e => e.call === 'drawImage' && e.on[0] === 320 && e.on[1] === 180);
+  assert.ok(shrink, 'the frame is drawn down into a 320x180 grid');
+  assert.ok(log.some(e => e.call === 'getImageData' && e.on[0] === 320 && e.args.join() === '0,0,320,180'), 'the grid is read back for quantising');
+  const last = log.filter(e => e.call === 'drawImage' && e.on[0] === 1920).pop();
+  assert.deepStrictEqual(last.args.slice(-4), [0, 0, 1920, 1080]);
+  assert.strictEqual(last.smoothing, false, 'the grid is enlarged without smoothing');
+  assert.ok(!log.some(e => e.call === 'createPattern'), 'no grain pattern is laid over the frame');
+});
