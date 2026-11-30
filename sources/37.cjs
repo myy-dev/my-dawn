@@ -5,6 +5,7 @@
 // crusted with shore ice broken into slabs that have been pushed up at angles, their broken edges blue and
 // glassy. Out on the dark open water, floes drift past on the current, each its own shape, white on top
 // with a blue-green rim at the waterline. The wind is hard and cold: snow streams off the slabs.
+// Left 2D: the ice slabs are already drawn through a camera with their broken blue edges, and the drifting floes and blowing snow move every frame.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, glow, pathOf, camera, wobble } = paint;
 

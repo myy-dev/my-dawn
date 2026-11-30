@@ -6,13 +6,18 @@
 // races white below it. One upstairs window is lit where the miller is already up. Willows lean over the
 // bank; the sky is turning pink behind the far trees and the river holds the colours. The wheel turns,
 // the water falls and the lit window flickers.
+// The mill (stone base, boarded timber walls with their frame, gable, roof, windows with one lit) and the
+// flume on its trestles are 3D, and so is the overshot wheel, rendered each frame as it turns; their
+// reflection is the same scene upside down. The sky, the willows, the spilling water and the spray are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, camera, planks, v3 } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow, pathOf, shade, camera, v3 } = paint;
+const { THREE, mat, painted } = stage;
 const { add, mul } = v3;
 
-const cam = camera({ x: 0, y: 1.6, z: 0, yaw: .14, pitch: .03, focal: 1100, cx: 960, cy: 560 });
+const VIEW = { x: 0, y: 1.6, z: 0, yaw: .14, pitch: .03, focal: 1100, cx: 960, cy: 560 };
+const cam = camera(VIEW);
 const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
-const M = paint.mirrorOf(cam, 0);
 const HORIZON = cam.project([0, 1.6, 1e6])[1];
 
 function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
@@ -22,47 +27,88 @@ function vertical(ctx, y0, y1, stops) {
   return g;
 }
 
-// The mill, built in metres: the wheel's axle is at AX, the house stands behind it on the bank.
+// The mill, built in metres in its own frame (a along the long wall, h up, b back from it): the wheel's axle
+// is at AX, the house stands behind it on the bank.
 const T = .55, A = [Math.cos(T), 0, Math.sin(T)], B = [-Math.sin(T), 0, Math.cos(T)];
 const O = [.6, .2, 14];
-const AX = add(O, mul(A, 3), mul(B, -1.2), [0, 2.4, 0]);
+const AXL = [3, 2.4, -1.2];                                                 // the axle in the mill's frame
+const AX = add(O, mul(A, AXL[0]), mul(B, AXL[2]), [0, AXL[1], 0]);
 const RADIUS = 2.6;
+const V3 = ([x, y, z]) => new THREE.Vector3(x, y, -z);
+const toWorld = ([a, h, b]) => add(O, mul(A, a), mul(B, b), [0, h, 0]);
 
-function mill(ctx, rnd, Q) {
-  const at = (a, b, h) => Q(add(O, mul(A, a), mul(B, b), [0, h, 0]));
-  // stone base, then the timber-framed walls above it
-  paint.masonry(ctx, (u, v) => at(u * 8, 0, 1.8 * (1 - v) - .2), rnd, { courses: 4, length: [.06, .1], base: [100, 96, 90] });
-  planks(ctx, (u, v) => at(u * 8, 0, 1.6 + 3.4 * (1 - v)), rnd, { along: 'v', width: [.025, .035], base: [110, 92, 74], vary: 18, streaks: 3 });
-  for (const a of [0, 2.7, 5.3, 8]) { ctx.strokeStyle = '#2a1e18'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(...at(a, 0, 1.6)); ctx.lineTo(...at(a, 0, 5)); ctx.stroke(); }
-  ctx.strokeStyle = '#2a1e18'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(...at(0, 0, 3.3)); ctx.lineTo(...at(8, 0, 3.3)); ctx.stroke();
-  // the gable end facing the river
-  const gab = [at(8, 0, 5), at(8, 5, 5), at(8, 5, 1.6), at(8, 0, 1.6)];
-  fill(ctx, gab, '#5a4636');
-  fill(ctx, [at(8, -.3, 5), at(8, 2.5, 7.4), at(8, 5.3, 5)], '#5a4636');
-  // roof
-  fill(ctx, [at(-.3, -.4, 5), at(8.3, -.4, 5), at(8.3, 2.5, 7.4), at(-.3, 2.5, 7.4)], '#3a3034');
-  for (let r = 1; r < 8; r++) { const t = r / 8; ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(...Q(v3.lerp(add(O, mul(A, -.3), mul(B, -.4), [0, 5, 0]), add(O, mul(A, -.3), mul(B, 2.5), [0, 7.4, 0]), t))); ctx.lineTo(...Q(v3.lerp(add(O, mul(A, 8.3), mul(B, -.4), [0, 5, 0]), add(O, mul(A, 8.3), mul(B, 2.5), [0, 7.4, 0]), t))); ctx.stroke(); }
-  // windows: one upstairs lit
-  const win = (a0, h0, lit) => { const q = [at(a0, 0, h0 + .9), at(a0 + .8, 0, h0 + .9), at(a0 + .8, 0, h0), at(a0, 0, h0)]; fill(ctx, q, lit ? '#f0b870' : '#1a1e26'); ctx.strokeStyle = '#2a1e18'; ctx.lineWidth = 3; pathOf(ctx, q); ctx.stroke(); };
-  win(1.2, 2, false); win(4, 2, false); win(4, 3.7, true); win(6.4, 3.7, false);
+function frame(scene) {
+  const g = new THREE.Group(); g.matrixAutoUpdate = false; scene.add(g);
+  g.matrix.makeBasis(V3(A), new THREE.Vector3(0, 1, 0), V3(B)).setPosition(V3(O));
+  return g;
+}
+const piece = (g, geo, material, [a, h, b], cast = true) => { const m = new THREE.Mesh(geo, material); m.position.set(a, h, b); m.castShadow = cast; m.receiveShadow = true; g.add(m); return m; };
+const block = (g, [a0, a1], [h0, h1], [b0, b1], material, cast) => piece(g, new THREE.BoxGeometry(a1 - a0, h1 - h0, b1 - b0), material, [(a0 + a1) / 2, (h0 + h1) / 2, (b0 + b1) / 2], cast);
+
+function mill(scene, make, rnd) {
+  const g = frame(scene);
+  const stones = painted(make, 256, 128, (c, w, h) => {
+    c.fillStyle = '#2a2826'; c.fillRect(0, 0, w, h);
+    for (let r = 0; r < 4; r++) for (let x = -rnd() * 40; x < w; ) { const l = 26 + rnd() * 30; c.fillStyle = shade([112, 106, 98], (rnd() - .5) * 28); c.fillRect(x + 2, r * 32 + 2, l - 4, 28); x += l; }
+  });
+  stones.wrapS = THREE.RepeatWrapping; stones.repeat.set(2, 1);
+  const boards = painted(make, 256, 256, (c, w, h) => { for (let x = 0; x < w; x += 9) { c.fillStyle = shade([118, 98, 78], (rnd() - .5) * 26); c.fillRect(x, 0, 8, h); c.fillStyle = 'rgba(20,14,10,.6)'; c.fillRect(x + 8, 0, 1, h); } });
+  boards.wrapS = THREE.RepeatWrapping; boards.repeat.set(3, 1);
+  block(g, [0, 8], [-.2, 1.8], [0, 5], new THREE.MeshStandardMaterial({ map: stones, roughness: .9 }));
+  block(g, [0, 8], [1.6, 5], [.05, 5], new THREE.MeshStandardMaterial({ map: boards, roughness: .85 }));
+  const beam = mat(0x2a1e18, { roughness: .8 });
+  for (const a of [0, 2.7, 5.3, 8]) block(g, [a - .1, a + .1], [1.6, 5], [-.02, .12], beam);
+  block(g, [0, 8], [3.25, 3.4], [-.02, .12], beam);
+  // the gables, the roof's two slabs from the eaves to the ridge
+  const tri = new THREE.Shape([[-.3, 5], [5.3, 5], [2.5, 7.4]].map(([x, y]) => new THREE.Vector2(x, y)));
+  for (const a of [.1, 8.1]) { const geo = new THREE.ExtrudeGeometry(tri, { depth: .2, bevelEnabled: false }); geo.rotateY(-Math.PI / 2); piece(g, geo, new THREE.MeshStandardMaterial({ map: boards, roughness: .85, color: 0xb8a898 }), [a, 0, 0]); }
+  const run = 2.9, rise = 2.4, len = Math.hypot(run, rise) + .3, ang = Math.atan2(rise, run);
+  const tiles = painted(make, 64, 256, (c, w, h) => { c.fillStyle = '#4a3e42'; c.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 16) { c.fillStyle = 'rgba(10,8,10,.55)'; c.fillRect(0, y, w, 3); } });
+  tiles.wrapS = tiles.wrapT = THREE.RepeatWrapping; tiles.repeat.set(4, 1);
+  for (const s of [-1, 1]) {
+    const slab = piece(g, new THREE.BoxGeometry(8.6, .14, len), new THREE.MeshStandardMaterial({ map: tiles, roughness: .9 }), [4, 6.2 + .07, s < 0 ? 1.05 - .1 : 3.95 + .1]);
+    slab.rotation.x = s < 0 ? -ang : ang;
+  }
+  // windows: frames, panes, and the upstairs one lit where the miller is already up
+  const glass = mat(0x141820, { roughness: .2, metalness: .3 }), warm = new THREE.MeshBasicMaterial({ color: 0xf0b870 });
+  let lit = null;
+  for (const [a0, h0, on] of [[1.2, 2, false], [4, 2, false], [4, 3.7, true], [6.4, 3.7, false]]) {
+    for (const [a, h, w, hh] of [[a0 + .4, h0 - .05, .95, .1], [a0 + .4, h0 + .95, .95, .1], [a0 - .02, h0 + .45, .1, 1], [a0 + .82, h0 + .45, .1, 1], [a0 + .4, h0 + .45, .05, .9]]) block(g, [a - w / 2, a + w / 2], [h - hh / 2, h + hh / 2], [-.06, .02], beam, false);
+    const pane = piece(g, new THREE.PlaneGeometry(.8, .9), on ? warm : glass, [a0 + .4, h0 + .45, .03], false); pane.rotation.y = Math.PI;
+    if (on) { const l = new THREE.PointLight(0xffb468, 5, 10, 1.5); l.position.set(a0 + .4, h0 + .45, -.8); g.add(l); lit = toWorld([a0 + .4, h0 + .45, 0]); }
+  }
   // the flume: a wooden trough on trestles bringing water to the top of the wheel
-  const f0 = add(AX, mul(A, -6), [0, RADIUS + .3, 0]), f1 = add(AX, [0, RADIUS + .3, 0]);
-  fill(ctx, [Q(f0), Q(f1), Q(add(f1, [0, -.4, 0])), Q(add(f0, [0, -.4, 0]))], '#4a3a2c');
-  for (let i = 0; i < 3; i++) { const p = v3.lerp(f0, f1, i / 3); ctx.strokeStyle = '#3a2c22'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(...Q(add(p, [0, -.4, 0]))); ctx.lineTo(...Q([p[0], 0, p[2]])); ctx.stroke(); }
-  return at(4.4, 0, 4.15);
+  const wood = mat(0x4a3a2c, { roughness: .85 }), top = AXL[1] + RADIUS + .3, fb = AXL[2];
+  block(g, [-3, AXL[0]], [top - .45, top - .35], [fb - .45, fb + .45], wood);
+  for (const s of [-1, 1]) block(g, [-3, AXL[0]], [top - .4, top], [fb + s * .45 - .05, fb + s * .45 + .05], wood);
+  for (const a of [-3, -1.6, -.2]) for (const s of [-1, 1]) block(g, [a - .05, a + .05], [-.2, top - .45], [fb + s * .4 - .05, fb + s * .4 + .05], mat(0x3a2c22));
+  // the axle bearing on its post
+  block(g, [AXL[0] - .15, AXL[0] + .15], [-.2, AXL[1] - .1], [fb - .85, fb - .65], mat(0x2a201a));
+  return lit;
 }
 
-// The overshot wheel at angle `a`: two rims, spokes, buckets between the rims.
-function wheel(ctx, a, Q) {
-  const rim = (r, off) => Array.from({ length: 33 }, (_, i) => { const t = i / 32 * TAU; return Q(add(AX, mul(A, Math.cos(t) * r), [0, Math.sin(t) * r, 0], mul(B, off))); });
-  for (const off of [-.5, .5]) { ctx.strokeStyle = '#3a2a20'; ctx.lineWidth = 5; ctx.beginPath(); rim(RADIUS, off).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke(); }
+// The overshot wheel: two rims, buckets between them, spokes, the hub and axle; turned to angle a.
+function wheel(scene) {
+  const g = frame(scene), w = new THREE.Group(); w.position.set(...AXL); g.add(w);
+  const rimMat = mat(0x3a2a20, { roughness: .8 }), bucket = [mat(0x5a4232, { roughness: .85 }), mat(0x4a3628, { roughness: .85 })];
+  for (const off of [-.5, .5]) { const r = new THREE.Mesh(new THREE.TorusGeometry(RADIUS - .05, .07, 6, 48), rimMat); r.position.z = off; r.castShadow = true; w.add(r); }
   for (let k = 0; k < 16; k++) {
-    const t = a + k / 16 * TAU, c = Math.cos(t), s = Math.sin(t);
-    const o = add(AX, mul(A, c * RADIUS), [0, s * RADIUS, 0]), i = add(AX, mul(A, c * (RADIUS - .45)), [0, s * (RADIUS - .45), 0]);
-    fill(ctx, [Q(add(o, mul(B, -.5))), Q(add(o, mul(B, .5))), Q(add(i, mul(B, .5))), Q(add(i, mul(B, -.5)))], k % 2 ? '#5a4232' : '#4a3628');
-    if (k % 4 === 0) { ctx.strokeStyle = '#2a1e16'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...Q(AX)); ctx.lineTo(...Q(o)); ctx.stroke(); }
+    const t = k / 16 * TAU, arm = new THREE.Group(); arm.rotation.z = t; w.add(arm);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(.45, .05, 1), bucket[k % 2]); b.position.x = RADIUS - .22; b.castShadow = true; arm.add(b);
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(.05, .22, 1), bucket[k % 2]); lip.position.set(RADIUS - .02, .1, 0); arm.add(lip);
+    if (k % 4 === 0) for (const off of [-.45, .45]) { const s = new THREE.Mesh(new THREE.BoxGeometry(RADIUS * 2, .1, .08), mat(0x2a1e16)); s.position.z = off; arm.add(s); }
   }
-  const hub = Q(AX); ctx.fillStyle = '#1a1210'; ctx.beginPath(); ctx.arc(hub[0], hub[1], 10, 0, TAU); ctx.fill();
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(.22, .22, 1.2, 12), mat(0x1a1210)); hub.rotation.x = Math.PI / 2; w.add(hub);
+  const axle = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, 1.9, 8), mat(0x1a1210)); axle.rotation.x = Math.PI / 2; axle.position.z = -.4; w.add(axle);
+  return w;
+}
+
+function lights(scene) {
+  scene.add(new THREE.HemisphereLight(0xc0aac8, 0x3a3434, 2.8));
+  const dawn = new THREE.DirectionalLight(0xffc8b0, 1.4); dawn.position.set(-60, 30, -120); dawn.target.position.set(0, 0, -14);
+  dawn.castShadow = true; dawn.shadow.mapSize.set(2048, 2048); dawn.shadow.radius = 3; Object.assign(dawn.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, near: 50, far: 260 });
+  const fill2 = new THREE.DirectionalLight(0xc0b0c8, 2.2); fill2.position.set(-14, 16, 24);
+  scene.add(dawn, dawn.target, fill2);
 }
 
 function createScene(createCanvas) {
@@ -95,12 +141,22 @@ function createScene(createCanvas) {
     }
   }
   // the mill goes on its own layer, laid over the rippling water so the water never covers its base
-  const front = make(W, H), fc = front.getContext('2d');
-  const lit = mill(fc, paint.seeded(3902), P);
-  mill(rc, paint.seeded(3902), M);
+  const scene = new THREE.Scene();
+  lights(scene);
+  const lit = P(mill(scene, make, paint.seeded(3902)));
+  const view = stage.camera(VIEW);
+  const front = stage.render(make, scene, view, { exposure: 1.45 });
+  scene.scale.y = -1;
+  rc.drawImage(stage.render(make, scene, view, { exposure: 1.05 }), 0, 0);
+  stage.dispose(scene);
   rc.globalCompositeOperation = 'source-atop'; rc.fillStyle = 'rgba(10,12,20,.4)'; rc.fillRect(0, 0, W, H);
+  // the wheel turns, so it has a little scene of its own rendered each frame, upright and mirrored
+  const turning = new THREE.Scene();
+  lights(turning);
+  const wheel3 = wheel(turning);
+  const wheelUp = make(W, H), wheelDown = make(W, H);
   paint.applyTexture(ctx, make, 3901, .32, 0, 0, W, H, true);
-  paint.lighting(make, { skyline: HORIZON, ambient: [.72, .7, .8], lights: [paint.LIGHT.lamp(lit[0], lit[1] + 40, .4, 240, 220)] })(ctx);
+  paint.lighting(make, { skyline: HORIZON, ambient: [.85, .82, .9], lights: [paint.LIGHT.lamp(lit[0], lit[1] + 40, .3, 240, 220)] })(ctx);
   const spill = P(add(AX, mul(A, RADIUS * .7), [0, -RADIUS * .7, 0])), foot = P(add(AX, mul(A, RADIUS * .6), [0, -RADIUS - .4, 0]));
 
   return (target, input) => {
@@ -109,8 +165,12 @@ function createScene(createCanvas) {
     paint.ripple(target, refl, HORIZON, phase, { amp: 1.4, bands: 3 });
     target.drawImage(front, 0, 0);
     // the wheel turns a whole number of bucket spacings per loop, so the loop is seamless
-    target.save(); target.beginPath(); target.rect(0, HORIZON, W, H - HORIZON); target.clip(); target.globalAlpha = .45; wheel(target, -phase * TAU / 16 * 8, M); target.restore();
-    wheel(target, -phase * TAU / 16 * 8, P);           // eight buckets per loop keeps the spokes (every fourth) aligned
+    // eight buckets per loop: the spokes (every fourth bucket) come round to where they started
+    wheel3.rotation.z = -phase * TAU / 16 * 8;
+    turning.scale.y = -1; stage.render(make, turning, view, { exposure: 1.05, into: wheelDown });
+    turning.scale.y = 1; stage.render(make, turning, view, { exposure: 1.45, into: wheelUp });
+    target.save(); target.beginPath(); target.rect(0, HORIZON, W, H - HORIZON); target.clip(); target.globalAlpha = .45; target.drawImage(wheelDown, 0, 0); target.restore();
+    target.drawImage(wheelUp, 0, 0);
     // water spilling from the buckets on the down side and churning white at the wheel's foot
     for (let i = 0; i < 20; i++) {
       const t = (phase * 5 + i / 20) % 1, x = spill[0] + (i % 5 - 2) * 8 + t * 20, y = lerp(spill[1], foot[1], t);

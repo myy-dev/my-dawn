@@ -5,6 +5,7 @@
 // tidal creeks. Cordgrass and glasswort cover the marsh in tussocks of green, rust and wine; the creeks hold
 // the sky's rose and gold. A rail runs along one side of the walk. Far off, a line of low hills and a
 // thread of dunes. The grass leans in the wind in long waves; the creeks shine.
+// Left 2D: the boardwalk is already drawn plank by plank through a camera, and the marsh grass leaning in waves is the life of it.
 const paint = require('../lib/paint.cjs');
 const { W, H, lerp, edge, glow, pathOf, shade, camera, planks, v3 } = paint;
 const { add, mul } = v3;

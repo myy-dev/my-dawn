@@ -6,6 +6,7 @@
 // the channels catch the moon in bright ribbons and the wet sand gleams. Far out the sea is a thin line,
 // a headland dark at one end. A few wading birds pick along a channel's edge. The water still slides
 // seaward in the channels and the ripples on it glint.
+// Left 2D: it is flat wet sand and braided channels under a low moon, seen far off; no objects stand up to model.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, edge, glow, pathOf, camera } = paint;
 

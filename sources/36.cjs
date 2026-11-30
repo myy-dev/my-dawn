@@ -6,6 +6,7 @@
 // Out beyond, the moon stands over the sea and lays its glade straight in toward us. The swell breathes in
 // and out of the cave: the water inside rises and falls, its surface catching the moonlight in moving
 // patches and slapping softly against the walls.
+// Left 2D: the cave is a black ragged frame around the view, and the moving water inside it is the motion.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, edge, glow, pathOf, wobble } = paint;
 

@@ -6,6 +6,7 @@
 // above holding a few stars. The fall is a ribbon that frays into strands and spray as it drops, white
 // against the black rock; mist rolls off the pool and the pool's surface trembles in rings from the
 // plunge. A little moonlight comes down the gorge and silvers the falling water.
+// Left 2D: the falling ribbon of water, its spray and mist, and the dripping mossy walls in the dark are the scene; soft and moving rather than solid.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, pathOf, wobble } = paint;
 

@@ -6,6 +6,7 @@
 // lays a long broken glade. Swells come in from the dark in long lines; each steepens, its crest whitens,
 // and it breaks over the ledge in front of us, foam running back in lace across the rock and spray thrown
 // up where it hits the boulders.
+// Left 2D: the breaking swells, the foam running back and the thrown spray are the scene, all moving every frame; the cliff is a layered silhouette.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, pathOf, shade, camera, wobble } = paint;
 

@@ -5,6 +5,7 @@
 // a pool of still sea water; through it you see its floor: pebbles, a few shells, a starfish, the soft
 // fronds of weed and the open mouths of anemones. The moon floats on its surface. The tide's last trickle
 // spills over a lip at one side and sends faint rings across the pool; the weed sways in it.
+// Left 2D: it is a close look down through still water at pebbles, shells, weed and anemones; textures and soft shapes rather than objects.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, glow, pathOf, shade, wobble } = paint;
 

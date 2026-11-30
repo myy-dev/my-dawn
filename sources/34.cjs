@@ -5,6 +5,7 @@
 // banks, each standing on a tangle of arching prop roots that dive into the water; their canopies meet
 // overhead in dark masses of leathery leaves. Ahead, where the channel opens, the lagoon is pale gold. The
 // still water doubles every arch of root. Light flickers on the water and on the undersides of the leaves.
+// Left 2D: it is a tangle of prop roots and leaf canopy, foliage and silhouette against the bright water, already drawn through a camera.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, glow, shade, camera } = paint;
 

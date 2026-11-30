@@ -6,6 +6,7 @@
 // each one shows as a thin bright crescent of mirrored sky above a dark grassy riser. The shelves get
 // narrower as they climb; a thatched farmhouse and a stand of bamboo sit near the top, under a pale moon.
 // Mist lies along the middle terraces. A breeze passes up the hill, shivering the pools one after another.
+// Left 2D: the terraces are thin crescents of mirrored sky seen far off up a hillside; flat shapes whose shimmer is the motion.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, pathOf, shade } = paint;
 
