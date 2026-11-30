@@ -5,11 +5,16 @@
 // tower tapers as it rises, laid in rough courses; its cap is a weathered timber cone; four lattice sails
 // turn slowly. Fog lies in the hollows and drifts across the hill in layers that the sails cut through.
 // The moon is hidden in the cloud behind the mill, so the tower is lit along one edge and dark in front.
+// The mill is 3D: the tapered stone tower course by course, its door and lit window, the gallery ring and
+// the boarded cap, lit along one edge by the hidden moon. The hill, the turning sails and the fog are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, edge, glow, pathOf, shade, camera, lambert, v3 } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, edge, glow, pathOf, shade, camera, v3 } = paint;
+const { THREE, box, cyl, mat, painted } = stage;
 const { add, mul, unit } = v3;
 
-const cam = camera({ x: 0, y: 1.6, z: 0, yaw: .12, pitch: -.12, focal: 1250, cx: 960, cy: 600 });
+const VIEW = { x: 0, y: 1.6, z: 0, yaw: .12, pitch: -.12, focal: 1250, cx: 960, cy: 600 };
+const cam = camera(VIEW);
 const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
 const HORIZON = cam.project([0, 1.6, 1e6])[1];
 const TO_MOON = unit([.8, .35, .2]);
@@ -55,60 +60,48 @@ function hill(ctx, rnd) {
   }
 }
 
-// The tower: a tapered cylinder of rough stone courses, lit along its moon edge, with a door and a window.
-const towerAt = (h, a) => { const r = lerp(R0, R1, h / TOWER_H); return add(MILL, [Math.cos(a) * r, h, Math.sin(a) * r]); };
-function tower(ctx, rnd) {
-  const view = Math.atan2(-(MILL[2]), -(MILL[0]));        // the angle on the tower that faces the camera
-  const steps = 26, courses = 34;
-  for (let c = 0; c < courses; c++) {
-    const h0 = c / courses * TOWER_H, h1 = (c + 1) / courses * TOWER_H, shift = (c % 2) * .5;
-    for (let s = 0; s < steps; s++) {
-      const a0 = view - Math.PI / 2 + (s + shift) / steps * Math.PI, a1 = view - Math.PI / 2 + (s + shift + 1) / steps * Math.PI;
-      if (a0 < view - Math.PI / 2 - .01 || a1 > view + Math.PI / 2 + .01) continue;
-      const normal = [Math.cos((a0 + a1) / 2), 0, Math.sin((a0 + a1) / 2)];
-      const lit = lambert(normal, TO_MOON), k = (rnd() - .5) * 26;
-      const q = [towerAt(h1, a0), towerAt(h1, a1), towerAt(h0, a1), towerAt(h0, a0)].map(P);
-      fill(ctx, q, shade([38 + lit * 120, 36 + lit * 104, 44 + lit * 106], k));
-      ctx.strokeStyle = 'rgba(12,10,16,.55)'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(...q[2]); ctx.lineTo(...q[3]); ctx.lineTo(...q[0]); ctx.stroke();
+// The tower: a tapered stone cylinder laid in rough courses, its door and lit window set in the face toward
+// us, the timber gallery ring at its head, and the weathered boarded cone of the cap.
+function stones(make, rnd) {
+  return painted(make, 1024, 512, (c, w, h) => {
+    const courses = 34, per = 52;
+    c.fillStyle = '#2a2830'; c.fillRect(0, 0, w, h);
+    for (let r = 0; r < courses; r++) for (let s = 0; s < per; s++) {
+      const x = (s + (r % 2) * .5) / per * w, y = r / courses * h, sw = w / per, sh = h / courses;
+      c.fillStyle = shade([150, 144, 150], (rnd() - .5) * 40); c.fillRect(x + 1, y + 1, sw - 2 + (rnd() - .5) * 3, sh - 2);
+      if (x + sw > w) { c.fillRect(x - w + 1, y + 1, sw - 2, sh - 2); }
     }
-  }
-  // weathering: lime streaks under the window, damp darkening near the ground
-  const base = P(MILL), mid = P(add(MILL, [0, TOWER_H * .5, 0]));
-  ctx.fillStyle = vertical(ctx, mid[1], base[1], [[0, 'rgba(10,10,16,0)'], [1, 'rgba(10,10,16,.45)']]);
-  const left = P(towerAt(0, view - Math.PI / 2)), right = P(towerAt(0, view + Math.PI / 2));
-  ctx.fillRect(left[0], mid[1], right[0] - left[0], base[1] - mid[1]);
-  // door and window set into the wall's thickness
-  const opening = (h0, h1, half, color) => {
-    const pts = [towerAt(h1, view - half), towerAt(h1, view + half), towerAt(h0, view + half), towerAt(h0, view - half)].map(P);
-    const inner = pts.map(([x, y]) => [x + (pts[1][0] - pts[0][0]) * .12, y]);
-    fill(ctx, pts, '#1a1418');
-    fill(ctx, [pts[0], inner[0], inner[3], pts[3]], '#2a2228');
-    fill(ctx, inner.map(([x, y], i) => [x + [0, -4, -4, 0][i], y]), color);
-    return pts;
-  };
-  opening(0, 2.4, .18, '#2a2024');
-  const win = opening(6.4, 7.6, .1, '#c08050');
-  glow(ctx, (win[0][0] + win[1][0]) / 2, (win[0][1] + win[2][1]) / 2, 40, 40, '255,180,110', .3);
-  // gallery: a timber ring at the cap's foot
-  const ring = [];
-  for (let s = 0; s <= 30; s++) ring.push(P(towerAt(TOWER_H, view - Math.PI / 2 - .3 + s / 30 * (Math.PI + .6))));
-  const below = ring.map(([x, y]) => [x, y + 10]).reverse();
-  fill(ctx, ring.concat(below), '#2a2024');
+    const damp = c.createLinearGradient(0, h * .5, 0, h); damp.addColorStop(0, 'rgba(16,14,20,0)'); damp.addColorStop(1, 'rgba(16,14,20,.5)');
+    c.fillStyle = damp; c.fillRect(0, 0, w, h);
+  });
 }
-
-// Cap: a weathered timber cone leaning toward the wind, with its boarding catching the moon on one side.
-function cap(ctx, rnd) {
-  const top = add(MILL, [.4, TOWER_H + 4.2, .2]);
-  const view = Math.atan2(-(MILL[2]), -(MILL[0]));
-  for (let s = 0; s < 22; s++) {
-    const a0 = view - Math.PI / 2 - .2 + s / 22 * (Math.PI + .4), a1 = view - Math.PI / 2 - .2 + (s + 1) / 22 * (Math.PI + .4);
-    const lit = lambert([Math.cos((a0 + a1) / 2), .6, Math.sin((a0 + a1) / 2)], TO_MOON);
-    fill(ctx, [P(top), P(towerAt(TOWER_H, a0).map((v, i) => (i === 1 ? v + .1 : v))), P(towerAt(TOWER_H, a1).map((v, i) => (i === 1 ? v + .1 : v)))],
-      shade([60 + lit * 60, 50 + lit * 46, 48 + lit * 40], (rnd() - .5) * 16));
-  }
-  const finial = P(top);
-  ctx.strokeStyle = '#1a1416'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...finial); ctx.lineTo(finial[0] + 2, finial[1] - 26); ctx.stroke();
+function mill(scene, make, rnd) {
+  const g = new THREE.Group(); scene.add(g);
+  const view = Math.atan2(-MILL[2], -MILL[0]);
+  const tex = stones(make, rnd);
+  const body = cyl(g, MILL, { r: R0, rTop: R1, h: TOWER_H, seg: 48 }, new THREE.MeshStandardMaterial({ map: tex, roughness: .95 }));
+  body.rotation.y = view;
+  // the door and the window, recessed dark frames on the face toward us
+  const face = (h, d = .05) => { const r = lerp(R0, R1, h / TOWER_H) + d; return [MILL[0] + Math.cos(view) * r, MILL[1] + h, MILL[2] + Math.sin(view) * r]; };
+  const frame = mat(0x1a1418, { roughness: 1 });
+  box(g, face(0), [1.3, 2.4, .2], frame);
+  box(g, face(.05, .17), [1, 2.2, .04], mat(0x2a2024, { roughness: 1 }), { cast: false });
+  box(g, face(6.4), [.8, 1.2, .2], frame);
+  box(g, face(6.5, .17), [.56, .98, .04], new THREE.MeshBasicMaterial({ color: 0xd09058 }), { cast: false });
+  stage.lamp(g, face(6.6, .6), { color: 0xffb070, intensity: .8, distance: 3 });
+  // the gallery ring and its rail at the cap's foot
+  const timber = mat(0x3a3034, { roughness: .9 });
+  cyl(g, [MILL[0], MILL[1] + TOWER_H - .3, MILL[2]], { r: R1 + .55, h: .3, seg: 40 }, timber);
+  cyl(g, [MILL[0], MILL[1] + TOWER_H, MILL[2]], { r: R1 + .5, h: .5, seg: 40, open: true }, mat(0x2a2226, { roughness: 1, side: THREE.DoubleSide }));
+  // the cap: a boarded cone, its boards catching the moon on one side
+  const boards = painted(make, 512, 128, (c, w, h) => { c.fillStyle = '#8a7a72'; c.fillRect(0, 0, w, h); for (let x = 0; x < w; x += 12) { c.fillStyle = shade([140, 124, 112], (rnd() - .5) * 40); c.fillRect(x, 0, 11, h); } });
+  cyl(g, [MILL[0] + .2, MILL[1] + TOWER_H + .1, MILL[2] + .1], { r: R1 + .35, rTop: .05, h: 4.2, seg: 32 }, new THREE.MeshStandardMaterial({ map: boards, roughness: .9 }));
+  cyl(g, [MILL[0] + .2, MILL[1] + TOWER_H + 4.2, MILL[2] + .1], { r: .06, h: 1, seg: 6 }, mat(0x1a1416));
+  scene.add(new THREE.HemisphereLight(0x8a84b0, 0x2a2632, 1.6));
+  const moon = new THREE.DirectionalLight(0xd8ccf0, 3.2);
+  moon.position.copy(new THREE.Vector3(...add(MILL, mul(TO_MOON, 80))).multiply(new THREE.Vector3(1, 1, -1)));
+  moon.target.position.set(MILL[0], MILL[1], -MILL[2]);
+  scene.add(moon, moon.target);
 }
 
 // Sails: four lattice frames on a stock, turning a quarter-turn's worth so the loop is seamless.
@@ -158,8 +151,10 @@ function createScene(createCanvas) {
   const plate = make(W, H), ctx = plate.getContext('2d');
   sky(ctx, rnd);
   hill(ctx, rnd);
-  tower(ctx, rnd);
-  cap(ctx, rnd);
+  const scene = new THREE.Scene();
+  mill(scene, make, rnd);
+  ctx.drawImage(stage.render(make, scene, stage.camera(VIEW), { exposure: 1.4 }), 0, 0);
+  stage.dispose(scene);
   paint.applyTexture(ctx, make, 8601, .4, 0, 0, W, H, true);
   paint.lighting(make, { skyline: HORIZON - 200, skyFade: 600, ambient: [.74, .72, .82], lights: [] })(ctx);
   const wear = Array.from({ length: 4 }, () => Array.from({ length: 12 }, () => rnd() < .3));

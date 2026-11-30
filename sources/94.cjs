@@ -6,11 +6,16 @@
 // black and wet, each slab its own shape, with puddles in the hollows. A granite trough under a drainpipe
 // is brimming and spilling. One lantern on the wall lights a circle of wet stone; its light lies broken in
 // the puddles. Rain falls steadily and rings spread in every puddle.
+// The yard is 3D: the wet flagstones slab by slab, the rubble walls with their coping, the gateway's arch
+// and voussoirs, the granite trough and drainpipe, and the lantern lighting them. The puddles, the rain
+// and its rings, the spilling water and the lantern's glow are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, shade, camera, wobble, v3 } = paint;
-const { add } = v3;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow, pathOf, camera, wobble } = paint;
+const { THREE, box, cyl, mat, painted, panel } = stage;
 
-const cam = camera({ x: 0, y: 1.6, z: 0, yaw: .1, pitch: .04, focal: 1050, cx: 960, cy: 560 });
+const VIEW = { x: 0, y: 1.6, z: 0, yaw: .1, pitch: .04, focal: 1050, cx: 960, cy: 560 };
+const cam = camera(VIEW);
 const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
 const HORIZON = cam.project([0, 1.6, 1e6])[1];
 const LANTERN = [3.2, 2.6, 9.6];
@@ -21,94 +26,95 @@ function vertical(ctx, y0, y1, stops) {
   stops.forEach(([t, c]) => g.addColorStop(t, c));
   return g;
 }
-const wallMap = (a, b, h0, h1, lean = 0) => (u, v) => P(add(v3.lerp(a, b, u), [0, lerp(h1, h0, v) - .08 * Math.sin(Math.PI * u) * (1 - v), 0], [lean * (1 - v), 0, 0]));
-
 function sky(ctx, rnd) {
   ctx.fillStyle = vertical(ctx, 0, HORIZON + 20, [[0, '#0a0e16'], [1, '#1e2430']]);
   ctx.fillRect(0, 0, W, HORIZON + 20);
   for (let i = 0; i < 20; i++) glow(ctx, rnd() * W, rnd() * HORIZON, 300 + rnd() * 400, 30 + rnd() * 50, '30,36,48', .3);
 }
 
-// Flagstones: irregular slabs laid in rough rows, each a slightly different stone, dark with rain, with
-// puddles where slabs have sunk. Returns the puddles so the rain can ring them.
-function paving(ctx, rnd) {
-  ctx.fillStyle = vertical(ctx, HORIZON, H, [[0, '#1a1c20'], [1, '#0c0d10']]);
-  ctx.fillRect(0, HORIZON, W, H);
-  const puddles = [];
+// Flagstones: irregular slabs laid in rough rows, each its own stone, black and glossy with rain, a few
+// sunk a little. Returns the puddles that lie in the hollows so the rain can ring them.
+function paving(scene, rnd) {
+  const slabs = [], puddles = [];
   for (let row = 0; row < 18; row++) {
     const z0 = 1.2 + row * .78 + (rnd() - .5) * .08, z1 = z0 + .72;
     for (let x = -7 + rnd() * .5; x < 7;) {
-      const w = .6 + rnd() * .7, slab = [[x + .03, z0], [x + w - .03, z0 + (rnd() - .5) * .08], [x + w - .03, z1], [x + .03, z1 + (rnd() - .5) * .08]];
-      const pts = wobble(slab.map(([sx, sz]) => P([sx, 0, sz])), 1.2, Math.floor(rnd() * 1e6), 8);
-      const k = (rnd() - .5) * 18, lampD = Math.hypot(x + w / 2 - LANTERN[0], (z0 + z1) / 2 - LANTERN[2]);
-      fill(ctx, pts, shade([34 + Math.max(0, 6 - lampD) * 3, 34 + Math.max(0, 6 - lampD) * 2, 36], k));
-      ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 1.5; pathOf(ctx, pts); ctx.stroke();
-      // a wet sheen on the slab nearer the lamp
-      if (lampD < 7) fill(ctx, pts, `rgba(255,190,120,${.05 * (7 - lampD) / 7 * rnd()})`);
+      const w = .6 + rnd() * .7;
+      slabs.push({ x: x + w / 2, z: (z0 + z1) / 2, w: w - .06, d: .7, y: -.04 - rnd() * .025, turn: (rnd() - .5) * .06 });
       if (rnd() < .16 && z0 < 12) puddles.push({ x: x + w * (.3 + rnd() * .4), z: (z0 + z1) / 2, r: .2 + rnd() * .35 });
       x += w;
     }
   }
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, .1, 1).translate(0, -.05, 0), mat(0xffffff, { roughness: .4, metalness: .05 }), slabs.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
+  slabs.forEach((sl, i) => { mesh.setMatrixAt(i, m.compose(p.set(sl.x, sl.y + .1, -sl.z), q.setFromEuler(e.set(0, sl.turn, 0)), sc.set(sl.w, 1, sl.d))); const v = .085 + (rnd() - .5) * .035; mesh.setColorAt(i, c.setRGB(v, v, v * 1.04)); });
+  mesh.receiveShadow = true; scene.add(mesh);
+  const bed = new THREE.Mesh(new THREE.PlaneGeometry(300, 300).rotateX(-Math.PI / 2), mat(0x0a0b0e, { roughness: 1 }));
+  bed.position.set(0, -.08, -100); scene.add(bed);
   return puddles;
 }
 
-function walls(ctx, rnd) {
-  // left wall runs from near us away to the gate; the end wall holds the gate; the right wall is short
-  const leftA = [-4.2, 0, 1], leftB = [-4.2, 0, 15], endA = [-4.2, 0, 15], endB = [5, 0, 15], rightA = [5, 0, 15], rightB = [5, 0, 8.5];
-  paint.masonry(ctx, wallMap(leftA, leftB, 0, 2.6), rnd, { courses: 9, length: [.025, .05], base: [92, 90, 86], wet: .6 });
-  fill(ctx, paint.outline(wallMap(leftA, leftB, 0, 2.6), 16), 'rgba(4,6,12,.45)');
-  // end wall with the gate cut through it
-  const gateL = -.3, gateR = 2.3, archTop = 3.1, spring = 2.1;
-  const endWall = wallMap(endA, endB, 0, 3.6);
-  paint.masonry(ctx, endWall, rnd, { courses: 12, length: [.03, .06], base: [100, 96, 90], wet: .5 });
-  // the gateway: the opening, then the arch's voussoirs around it
-  const arch = [];
-  for (let i = 0; i <= 20; i++) { const a = Math.PI * (1 - i / 20), cx = (gateL + gateR) / 2, r = (gateR - gateL) / 2; arch.push(P([cx + Math.cos(a) * r, spring + Math.sin(a) * (archTop - spring), 15])); }
-  const opening = [P([gateL, 0, 15]), ...arch, P([gateR, 0, 15])];
-  const lane = vertical(ctx, P([0, archTop, 15])[1], P([0, 0, 15])[1], [[0, '#0e1220'], [.7, '#121620'], [1, '#08090c']]);
-  fill(ctx, opening, lane);
-  // the lane beyond, wet and faintly lit by a distant window
-  const far = P([.6, 0, 40]);
-  glow(ctx, far[0], far[1] - 20, 30, 20, '255,190,120', .4);
-  for (let i = 0; i < 20; i++) {
-    const a = Math.PI * (1 - i / 20), b = Math.PI * (1 - (i + 1) / 20), cx = (gateL + gateR) / 2, r = (gateR - gateL) / 2, R = r + .38;
-    const q = [[a, r], [b, r], [b, R], [a, R]].map(([ang, rr]) => P([cx + Math.cos(ang) * rr, spring + Math.sin(ang) * (archTop - spring) * rr / r, 15.02]));
-    fill(ctx, q, shade([118, 112, 104], (rnd() - .5) * 26));
-    ctx.strokeStyle = 'rgba(20,18,18,.8)'; ctx.lineWidth = 1.5; pathOf(ctx, q); ctx.stroke();
+// The walls: rubble masonry, wet, the left wall running from us to the gate, the end wall with its
+// round-arched gateway and voussoirs, the short right wall, coping stones along every top.
+function stoneTexture(make, rnd, base) {
+  const t = painted(make, 512, 512, (c, w, h) => { c.fillStyle = '#2c2a28'; c.fillRect(0, 0, w, h); paint.masonry(c, (u, v) => [u * w, v * h], rnd, { courses: 14, length: [.06, .12], base, wet: .6 }); });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
+}
+function walls(scene, make, rnd) {
+  const stone = (base, rx, ry) => { const t = stoneTexture(make, rnd, base); t.repeat.set(rx, ry); return new THREE.MeshStandardMaterial({ map: t, roughness: .55 }); };
+  panel(scene, [-4.6, 1], [-4.6, 15], { top: 2.6, thick: .4 }, stone([92, 90, 86], 14 / 4, 2.6 / 4));
+  panel(scene, [5.4, 15], [5.4, 8.5], { top: 2.4, thick: .4 }, stone([96, 92, 88], 6.5 / 4, 2.4 / 4));
+  // the end wall: a slab with the gateway cut through it, extruded back from its face at z = 15
+  const gateL = -.3, gateR = 2.3, archTop = 3.1, spring = 2.1, cx = (gateL + gateR) / 2, r = (gateR - gateL) / 2;
+  const shape = new THREE.Shape([[-4.6, 0], [5.4, 0], [5.4, 3.6], [-4.6, 3.6]].map(([x, y]) => new THREE.Vector2(x, y)));
+  const hole = [new THREE.Vector2(gateL, 0), new THREE.Vector2(gateR, 0)];
+  for (let i = 0; i <= 20; i++) { const a = Math.PI * i / 20; hole.push(new THREE.Vector2(cx + Math.cos(a) * r, spring + Math.sin(a) * (archTop - spring))); }
+  shape.holes.push(new THREE.Path(hole));
+  const endTex = stoneTexture(make, rnd, [100, 96, 90]); endTex.repeat.set(1 / 4, 1 / 4);
+  const end = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: .5, bevelEnabled: false, curveSegments: 20 }), new THREE.MeshStandardMaterial({ map: endTex, roughness: .55 }));
+  end.position.z = -15.5; end.castShadow = end.receiveShadow = true; scene.add(end);
+  // voussoirs around the arch, standing a little proud of the wall
+  for (let i = 0; i < 11; i++) {
+    const a0 = Math.PI * i / 11, a1 = Math.PI * (i + 1) / 11, R = r + .38, pt = (a, rr) => new THREE.Vector2(cx + Math.cos(a) * rr, spring + Math.sin(a) * (archTop - spring) * rr / r);
+    const v = new THREE.Shape([pt(a0, r), pt(a0, R), pt(a1, R), pt(a1, r)]);
+    const k = .24 + (rnd() - .5) * .06, m = new THREE.Mesh(new THREE.ExtrudeGeometry(v, { depth: .56, bevelEnabled: false }), mat(new THREE.Color(k, k * .95, k * .88), { roughness: .5 }));
+    m.position.z = -15.52; m.castShadow = m.receiveShadow = true; scene.add(m);
   }
-  fill(ctx, paint.outline(endWall, 16), 'rgba(4,6,12,.35)');
-  paint.masonry(ctx, wallMap(rightA, rightB, 0, 2.4), rnd, { courses: 8, length: [.05, .09], base: [96, 92, 88], wet: .7 });
-  fill(ctx, paint.outline(wallMap(rightA, rightB, 0, 2.4), 16), 'rgba(4,6,12,.25)');
-  // coping stones along the wall tops, rounded and dark
-  for (const [a, b, h] of [[leftA, leftB, 2.6], [endA, endB, 3.6], [rightA, rightB, 2.4]]) {
-    for (let i = 0; i < 24; i++) {
-      const p0 = P(add(v3.lerp(a, b, i / 24), [0, h, 0])), p1 = P(add(v3.lerp(a, b, (i + .9) / 24), [0, h, 0])), r = Math.abs(p1[0] - p0[0]) * .5 + 2;
-      ctx.fillStyle = shade([70, 68, 66], (rnd() - .5) * 20); ctx.beginPath(); ctx.ellipse((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, r, r * .4, 0, Math.PI, TAU); ctx.fill();
+  // rounded coping stones along the tops
+  const tops = [[[-4.4, 1], [-4.4, 15], 2.6], [[-4.6, 15.25], [5.4, 15.25], 3.6], [[5.6, 15], [5.6, 8.5], 2.4]];
+  const n = 26 * tops.length, cope = new THREE.InstancedMesh(new THREE.BoxGeometry(1, .2, .5).translate(0, .1, 0), mat(0xffffff, { roughness: .4 }), n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
+  let i = 0;
+  for (const [a, b, h] of tops) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), yaw = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    for (let k = 0; k < 26; k++, i++) {
+      const t = (k + .5) / 26;
+      cope.setMatrixAt(i, m.compose(p.set(lerp(a[0], b[0], t), h, -lerp(a[1], b[1], t)), q.setFromEuler(e.set((rnd() - .5) * .08, yaw, (rnd() - .5) * .08)), sc.set(len / 26 * .94, .8 + rnd() * .4, 1)));
+      const v = .22 + (rnd() - .5) * .06; cope.setColorAt(i, c.setRGB(v, v, v));
     }
   }
+  cope.castShadow = cope.receiveShadow = true; scene.add(cope);
 }
 
-// Granite trough by the right wall, under a drainpipe, brim-full and spilling at one corner.
-function trough(ctx, rnd) {
-  const c = (x, y, z) => P([x, y, z]);
-  const x0 = 2.6, x1 = 4.6, z0 = 9.6, z1 = 10.4, h = .62;
-  fill(ctx, [c(x0, h, z0), c(x1, h, z0), c(x1, 0, z0), c(x0, 0, z0)], vertical(ctx, c(0, h, z0)[1], c(0, 0, z0)[1], [[0, '#6a6864'], [1, '#2a2a2a']]));
-  fill(ctx, [c(x0, h, z1), c(x0, h, z0), c(x0, 0, z0), c(x0, 0, z1)], '#3a3a3c');
-  fill(ctx, [c(x0, h, z0), c(x1, h, z0), c(x1, h, z1), c(x0, h, z1)], '#5a5a5a');
-  fill(ctx, [c(x0 + .1, h - .01, z0 + .1), c(x1 - .1, h - .01, z0 + .1), c(x1 - .1, h - .01, z1 - .1), c(x0 + .1, h - .01, z1 - .1)], '#141a24');
-  for (let i = 0; i < 40; i++) { const p = c(lerp(x0, x1, rnd()), lerp(0, h, rnd()), z0); ctx.fillStyle = `rgba(${rnd() < .5 ? '20,20,22' : '150,148,140'},.4)`; ctx.fillRect(p[0], p[1], 2, 2); }
-  // drainpipe down the wall into it
-  const top = c(4.2, 2.4, 10.8), bend = c(4.2, .95, 10.8), out = c(4, .9, 10.2);
-  ctx.strokeStyle = '#26282c'; ctx.lineWidth = 12; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(...top); ctx.lineTo(...bend); ctx.lineTo(...out); ctx.stroke();
-  return { spout: out, surface: [c(x0 + .1, h, z0 + .1), c(x1 - .1, h, z1 - .1)], spill: c(x0 + .05, h, z0) };
-}
-
-function lantern(ctx) {
-  const p = P(LANTERN), arm = P([3.2, 2.9, 10.6]);
-  ctx.strokeStyle = '#141414'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(...arm); ctx.lineTo(p[0], arm[1]); ctx.lineTo(p[0], p[1] - 22); ctx.stroke();
-  fill(ctx, [[p[0] - 14, p[1] - 22], [p[0] + 14, p[1] - 22], [p[0] + 16, p[1] + 20], [p[0] - 16, p[1] + 20]], '#161414');
-  fill(ctx, [[p[0] - 10, p[1] - 17], [p[0] + 10, p[1] - 17], [p[0] + 12, p[1] + 15], [p[0] - 12, p[1] + 15]], '#ffd28c');
-  return p;
+// Granite trough by the right wall under a drainpipe, brim-full; the wall lantern on its iron arm.
+function trough(scene) {
+  const x0 = 2.6, x1 = 4.6, z0 = 9.6, z1 = 10.4, h = .62, granite = mat(0x6a6864, { roughness: .45 });
+  box(scene, [(x0 + x1) / 2, 0, z0 + .05], [x1 - x0, h, .1], granite);
+  box(scene, [(x0 + x1) / 2, 0, z1 - .05], [x1 - x0, h, .1], granite);
+  box(scene, [x0 + .05, 0, (z0 + z1) / 2], [.1, h, z1 - z0], granite);
+  box(scene, [x1 - .05, 0, (z0 + z1) / 2], [.1, h, z1 - z0], granite);
+  box(scene, [(x0 + x1) / 2, 0, (z0 + z1) / 2], [x1 - x0, .12, z1 - z0], granite);
+  box(scene, [(x0 + x1) / 2, h - .03, (z0 + z1) / 2], [x1 - x0 - .2, .02, z1 - z0 - .2], mat(0x0c121c, { roughness: .02, metalness: .4 }), { cast: false });
+  const pipe = mat(0x26282c, { roughness: .5, metalness: .3 });
+  cyl(scene, [4.2, .95, 10.8], { r: .06, h: 1.45, seg: 10 }, pipe);
+  const bend = new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(new THREE.Vector3(4.2, .98, -10.8), new THREE.Vector3(4.2, .88, -10.8), new THREE.Vector3(4, .9, -10.2)), 8, .06, 8), pipe);
+  scene.add(bend);
+  const iron = mat(0x141414, { roughness: .6 });
+  box(scene, [3.2, 2.86, 10.1], [.05, .05, 1.2], iron);
+  box(scene, [LANTERN[0], LANTERN[1] - .22, LANTERN[2]], [.32, .44, .32], iron);
+  box(scene, [LANTERN[0], LANTERN[1] - .17, LANTERN[2] - .02], [.24, .34, .3], new THREE.MeshBasicMaterial({ color: 0xffd28c }), { cast: false });
+  const light = stage.lamp(scene, [LANTERN[0], LANTERN[1] - .1, LANTERN[2] - .4], { color: 0xffbe78, intensity: 6, distance: 14, decay: 1.5 });
+  light.castShadow = true; light.shadow.mapSize.set(1024, 1024); light.shadow.bias = -.002;
 }
 
 function createScene(createCanvas) {
@@ -116,10 +122,18 @@ function createScene(createCanvas) {
   const rnd = paint.seeded(94011);
   const plate = make(W, H), ctx = plate.getContext('2d');
   sky(ctx, rnd);
-  const puddles = paving(ctx, rnd);
-  walls(ctx, rnd);
-  const tr = trough(ctx, rnd);
-  const lamp = lantern(ctx);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0x8090b8, 0x3a3c44, 3));
+  const puddles = paving(scene, rnd);
+  walls(scene, make, rnd);
+  trough(scene);
+  ctx.drawImage(stage.render(make, scene, stage.camera(VIEW), { exposure: 1.5, environment: [[0xffc888, [LANTERN[0], LANTERN[1], LANTERN[2] - 1], 3], [0x2a3448, [0, 20, 40], 1]] }), 0, 0);
+  stage.dispose(scene);
+  // the lane beyond the gate, faintly lit by a distant window
+  const far = P([.6, 0, 40]);
+  glow(ctx, far[0], far[1] - 20, 30, 20, '255,190,120', .4);
+  const lamp = P(LANTERN);
+  const tr = { spout: P([4, .9, 10.2]), surface: [P([2.7, .62, 9.7]), P([4.5, .62, 10.3])], spill: P([2.65, .62, 9.6]) };
   // puddles: dark mirrors with the lantern's light lying in them as a broken streak
   const pud = puddles.map(p => {
     const s = cam.project([p.x, 0, p.z]), k = cam.focal / s[2];
@@ -130,7 +144,7 @@ function createScene(createCanvas) {
   });
   paint.applyTexture(ctx, make, 9401, .38, 0, 0, W, H, true);
   const floor = P([LANTERN[0], 0, LANTERN[2] - 1]);
-  paint.lighting(make, { ambient: [.62, .66, .76], lights: [paint.LIGHT.lamp(lamp[0], lamp[1] + 40, .7, 480, 420), paint.LIGHT.lamp(floor[0], floor[1], .55, 520, 160)] })(ctx);
+  paint.lighting(make, { ambient: [.8, .84, .92], lights: [paint.LIGHT.lamp(lamp[0], lamp[1] + 40, .3, 480, 420), paint.LIGHT.lamp(floor[0], floor[1], .25, 520, 160)] })(ctx);
   const rain = paint.particles(rnd, 520, { kind: 'rain', near: .25, slant: .1 });
   const rings = Array.from({ length: 40 }, (_, i) => ({ p: pud[i % pud.length], dx: (rnd() - .5) * 1.4, offset: rnd(), turns: 2 + Math.floor(rnd() * 3) }));
 

@@ -7,6 +7,7 @@
 // beyond. The east glows rose and gold behind the hills; the land is still blue. Mist lies in the stream's
 // course and breathes; a skein of geese crosses the sky once each loop. The gate post and a stand of tall
 // grass are close to us on the right.
+// Left 2D: it is a wide valley falling away in layers to far hills; everything is too distant to gain from modelling.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, pathOf, shade, camera } = paint;
 

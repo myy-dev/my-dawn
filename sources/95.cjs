@@ -6,11 +6,18 @@
 // sod, a small gauge wheel, two worn wooden handles. Rust runs down it. Beside it a puddle lies in the
 // furrows and holds the sky, which is breaking open in pale gold behind slate cloud. The last drops are
 // still falling; a farmhouse and a shed stand along the far hedge.
+// The plough is 3D: the beam, the twisted moldboard, the share, the gauge wheel and the handles, rusted and
+// lit from the bright horizon behind it, its shadow on the mud. The sky, the ploughed field, the puddle and
+// its rings and the last drops are 2D.
 const paint = require('../lib/paint.cjs');
+const stage = require('../lib/stage.cjs');
 const { W, H, TAU, lerp, glow, pathOf, shade, camera, wobble, v3 } = paint;
 const { add, mul } = v3;
+const { THREE, mat, painted } = stage;
 
-const cam = camera({ x: 0, y: 1.3, z: 0, yaw: -.06, pitch: -.05, focal: 1150, cx: 960, cy: 560 });
+const VIEW = { x: 0, y: 1.3, z: 0, yaw: -.06, pitch: -.05, focal: 1150, cx: 960, cy: 560 };
+const cam = camera(VIEW);
+const V3 = ([x, y, z]) => new THREE.Vector3(x, y, -z);
 const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
 const HORIZON = cam.project([0, 1.3, 1e6])[1];
 const furrow = (x, z) => .09 * Math.sin(x * 9.5 + z * .25) * Math.min(1, z / 3);
@@ -82,46 +89,38 @@ function puddle(ctx, rnd) {
   return { shape, centre };
 }
 
-// The plough, in metres: beam, moldboard, share, landside, gauge wheel, handles.
-function plough(ctx, rnd) {
+// The plough, in metres: the curving iron beam, the twisted moldboard, the share with its worn bright edge,
+// the spoked gauge wheel half sunk in the mud, and the two worn wooden handles with their rung.
+function plough(scene, make, rnd) {
   const O = [-.7, 0, 3.1], A = v3.unit([.85, 0, .5]), S = v3.unit([-.5, 0, .85]);
-  const at = (a, s, y) => add(O, mul(A, a), mul(S, s), [0, y, 0]);
-  const rust = (k = 0) => shade([96, 54, 34], k);
-  // beam: a curving iron bar from the hitch at the front down to the share
-  const beam = [];
-  for (let i = 0; i <= 16; i++) { const t = i / 16; beam.push(at(lerp(1.9, -.2, t), 0, .55 + .25 * Math.sin(t * Math.PI) - t * .35)); }
-  ctx.lineCap = 'round';
-  ctx.strokeStyle = '#2a1a14'; ctx.lineWidth = 12; ctx.beginPath(); beam.map(P).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke();
-  ctx.strokeStyle = rust(20); ctx.lineWidth = 5; ctx.beginPath(); beam.map(P).forEach((p, i) => (i ? ctx.lineTo(p[0], p[1] - 3) : ctx.moveTo(p[0], p[1] - 3))); ctx.stroke();
-  // moldboard: a twisted plate, sampled as a grid whose rows turn from upright to laid over
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 10; c++) {
-      const q = [[r, c], [r, c + 1], [r + 1, c + 1], [r + 1, c]].map(([i, j]) => {
-        const u = j / 10, v = i / 8, twist = u * 1.1;
-        return P(at(-.35 + u * .9, -.05 - Math.sin(twist) * v * .45, .05 + Math.cos(twist) * v * .42));
-      });
-      const light = .4 + .5 * (c / 10) * (1 - r / 8);
-      fill(ctx, q, shade([110 * light + 40, 76 * light + 30, 52 * light + 24], (rnd() - .5) * 12));
-    }
-  }
+  const at = (a, s, y) => V3(add(O, mul(A, a), mul(S, s), [0, y, 0]));
+  const rustTex = painted(make, 128, 128, (c, w, h) => { c.fillStyle = '#5a3422'; c.fillRect(0, 0, w, h); for (let i = 0; i < 400; i++) { c.fillStyle = shade(rnd() < .5 ? [120, 64, 36] : [44, 30, 24], (rnd() - .5) * 30, .6); c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 4, 1 + rnd() * 6); } });
+  rustTex.wrapS = rustTex.wrapT = THREE.RepeatWrapping;
+  const rust = new THREE.MeshStandardMaterial({ map: rustTex, roughness: .8, metalness: .3 });
+  const add3 = m => { m.castShadow = m.receiveShadow = true; scene.add(m); return m; };
+  const beam = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const t = i / 8; return at(lerp(1.9, -.2, t), 0, .55 + .25 * Math.sin(t * Math.PI) - t * .35); }));
+  add3(new THREE.Mesh(new THREE.TubeGeometry(beam, 32, .045, 8), rust));
+  // the moldboard: a grid whose rows turn from upright to laid over as it runs back
+  const mg = new THREE.PlaneGeometry(1, 1, 12, 8), mp = mg.attributes.position, muv = mg.attributes.uv;
+  for (let i = 0; i < mp.count; i++) { const u = muv.getX(i), v = muv.getY(i), twist = u * 1.1; mp.setXYZ(i, ...at(-.35 + u * .9, -.05 - Math.sin(twist) * v * .45, .05 + Math.cos(twist) * v * .42).toArray()); }
+  mg.computeVertexNormals();
+  add3(new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ map: rustTex, roughness: .6, metalness: .2, emissive: 0x2a160c, side: THREE.DoubleSide })));
   // the share's polished edge where the soil wore off the rust
-  ctx.strokeStyle = 'rgba(190,190,196,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...P(at(-.4, -.02, .04))); ctx.lineTo(...P(at(.5, -.2, .03))); ctx.stroke();
-  // gauge wheel at the front, spoked, half sunk in the mud
-  const hub = at(1.7, .25, .28), wheel = [];
-  for (let i = 0; i <= 24; i++) { const a = i / 24 * TAU; wheel.push(P(add(hub, mul(A, Math.cos(a) * .28), [0, Math.sin(a) * .28, 0]))); }
-  ctx.strokeStyle = '#22160f'; ctx.lineWidth = 5; ctx.beginPath(); wheel.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke();
-  for (let i = 0; i < 6; i++) { ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(...P(hub)); ctx.lineTo(...wheel[i * 4]); ctx.stroke(); }
-  // handles: two worn ash poles rising back toward us, grey where hands polished them
-  for (const s of [-.28, .3]) {
-    const a = P(at(-.1, s * .4, .45)), b = P(at(-1.5, s, 1.05));
-    ctx.strokeStyle = '#4a3c30'; ctx.lineWidth = 9; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
-    ctx.strokeStyle = 'rgba(190,176,150,.45)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...lerp2(a, b, .7)); ctx.lineTo(...b); ctx.stroke();
-  }
-  ctx.strokeStyle = '#3a2e26'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(...P(at(-1.1, -.21, .9))); ctx.lineTo(...P(at(-1.1, .22, .9))); ctx.stroke();
-  // rust run-off staining the mud under it
-  glow(ctx, ...P(at(.3, 0, 0)), 140, 26, '60,30,16', .5);
+  add3(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(at(-.4, -.02, .04), at(.5, -.2, .03)), 1, .022, 6), mat(0xb8b8c0, { roughness: .25, metalness: .9 })));
+  // the gauge wheel at the front: rim and spokes, its lower part sunk below the mud
+  const hub = at(1.7, .25, .28), wheel = new THREE.Group(); wheel.position.copy(hub);
+  wheel.lookAt(hub.clone().add(V3(S)));
+  wheel.add(new THREE.Mesh(new THREE.TorusGeometry(.28, .022, 6, 32), rust));
+  for (let i = 0; i < 6; i++) { const sp = new THREE.Mesh(new THREE.CylinderGeometry(.01, .01, .56, 5), rust); sp.rotation.z = i / 6 * Math.PI; wheel.add(sp); }
+  wheel.traverse(m => { m.castShadow = true; }); scene.add(wheel);
+  add3(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(at(1.7, 0, .5), hub), 1, .02, 5), rust));
+  // the handles: worn ash poles rising back toward us, grey where hands polished them, and their rung
+  const ash = painted(make, 16, 128, (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#9a8c74'); g.addColorStop(.3, '#5a4a3a'); g.addColorStop(1, '#4a3c30'); c.fillStyle = g; c.fillRect(0, 0, w, h); });
+  const wood = new THREE.MeshStandardMaterial({ map: ash, roughness: .7 });
+  for (const s2 of [-.28, .3]) add3(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(at(-1.5, s2, 1.05), at(-.1, s2 * .4, .45)), 1, .035, 8), wood));
+  add3(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(at(-1.1, -.21, .9), at(-1.1, .22, .9)), 1, .022, 6), wood));
+  return at(.3, 0, 0);
 }
-const lerp2 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
 
 function createScene(createCanvas) {
   const make = createCanvas;
@@ -131,7 +130,19 @@ function createScene(createCanvas) {
   farmEdge(ctx);
   field(ctx, rnd);
   const pd = puddle(ctx, rnd);
-  plough(ctx, rnd);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xa0a8b8, 0x5a4636, 2.4));
+  const fill = new THREE.DirectionalLight(0x9aa4b8, .9); fill.position.set(2, 8, 6); scene.add(fill);
+  const dawn = new THREE.DirectionalLight(0xffd0a0, 2.2); dawn.position.set(-10, 6, -80); dawn.target.position.set(0, 0, -4);
+  dawn.castShadow = true; dawn.shadow.mapSize.set(2048, 2048); dawn.shadow.radius = 3; Object.assign(dawn.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 200 });
+  scene.add(dawn, dawn.target);
+  const mud = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: 0x140c08, opacity: .45 }));
+  mud.position.z = -10; mud.receiveShadow = true; scene.add(mud);
+  const stain = plough(scene, make, rnd);
+  ctx.drawImage(stage.render(make, scene, stage.camera(VIEW), { exposure: 1.2, environment: [[0xe4c89c, [0, 4, 80], 3], [0x2a3446, [0, 40, 0], 1]] }), 0, 0);
+  stage.dispose(scene);
+  // rust run-off staining the mud under it
+  glow(ctx, ...P([stain.x, stain.y, -stain.z]), 140, 26, '60,30,16', .3);
   paint.applyTexture(ctx, make, 9501, .4, 0, 0, W, H, true);
   paint.lighting(make, { skyline: HORIZON, ambient: [.78, .76, .8], lights: [paint.LIGHT.dawn(HORIZON, .25, 1100, 1200)] })(ctx);
   const drops = paint.particles(rnd, 90, { kind: 'rain', near: .3, slant: .05, speed: .8 });

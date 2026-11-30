@@ -6,11 +6,18 @@
 // steps, the face of the stack lit gold by a lamp hung from a beam; the light falls out of the barn onto
 // the trampled straw and grass in front. The wind is up: loose straw lifts from the stack and skitters out,
 // and the lamp sways a little on its hook.
+// The barn is 3D: posts and sagging beams, the back wall, the stack of bales stepped where it has been
+// eaten into, and the corrugated roof, all lit by the lamp. The lamp on its hook, the field and the
+// tumbling straw are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, pathOf, shade, camera, lambert, v3 } = paint;
-const { add, mul, unit, UP } = v3;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow, pathOf, shade, camera, v3 } = paint;
+const { add, mul } = v3;
+const { THREE, mat, painted } = stage;
 
-const cam = camera({ x: 0, y: 1.6, z: 0, yaw: -.18, pitch: -.03, focal: 1150, cx: 960, cy: 580 });
+const VIEW = { x: 0, y: 1.6, z: 0, yaw: -.18, pitch: -.03, focal: 1150, cx: 960, cy: 580 };
+const cam = camera(VIEW);
+const V3 = ([x, y, z]) => new THREE.Vector3(x, y, -z);
 const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
 const HORIZON = cam.project([0, 1.6, 1e6])[1];
 
@@ -22,14 +29,10 @@ function vertical(ctx, y0, y1, stops) {
 }
 
 // Barn frame in metres: long axis A running away to the left, open front facing us.
-const T = 2.6, A = [Math.cos(T), 0, Math.sin(T)], B = [-Math.sin(T), 0, Math.cos(T)];
+const T = 2.6, A = [Math.cos(T), 0, Math.sin(T)], B = [Math.sin(T), 0, -Math.cos(T)];
 const O = [3.2, 0, 9.6];                               // front-right post
 const LEN = 12, DEPTH = 6, EAVE_F = 4.2, EAVE_B = 3.4;
 const LAMP = add(O, mul(A, 4.4), mul(B, 2.2), [0, 3.4, 0]);
-const at = (u, v, h) => add(O, mul(A, u), mul(B, v), [0, h, 0]);
-// How lit a surface is by the lamp, by distance and angle.
-const lampLight = (p, n) => lambert(n, unit(v3.sub(LAMP, p))) * 9 / (2 + v3.sub(LAMP, p).reduce((s, v) => s + v * v, 0));
-
 function sky(ctx, rnd) {
   ctx.fillStyle = vertical(ctx, 0, HORIZON + 10, [[0, '#080c18'], [.7, '#161e2e'], [1, '#2a3242']]);
   ctx.fillRect(0, 0, W, HORIZON + 10);
@@ -48,101 +51,53 @@ function sky(ctx, rnd) {
   }
 }
 
-// One square bale: a box of straw, its faces lit by the lamp, its sides combed with straw strokes and two
-// strings across the top.
-function bale(ctx, rnd, base) {
-  const [bu, bv, bh] = base, l = 1, w = .46, h = .36;
-  const c = (du, dv, dh) => at(bu + du, bv + dv, bh + dh);
-  const faces = [
-    { pts: [c(0, 0, h), c(l, 0, h), c(l, 0, 0), c(0, 0, 0)], n: mul(B, -1) },   // front, toward us
-    { pts: [c(0, 0, h), c(0, w, h), c(l, w, h), c(l, 0, h)], n: UP },             // top
-    { pts: [c(0, w, h), c(0, 0, h), c(0, 0, 0), c(0, w, 0)], n: mul(A, -1) },   // end
-  ];
-  for (const f of faces) {
-    const mid = v3.lerp(f.pts[0], f.pts[2], .5), light = Math.min(1, .12 + lampLight(mid, f.n));
-    const q = f.pts.map(P);
-    // the face bulges a little: each edge bows outward from the face's centre, so the bale reads as packed straw
-    const cx = (q[0][0] + q[2][0]) / 2, cy = (q[0][1] + q[2][1]) / 2;
-    ctx.beginPath(); ctx.moveTo(...q[0]);
-    for (let e = 0; e < 4; e++) { const a2 = q[e], b2 = q[(e + 1) % 4], m = [(a2[0] + b2[0]) / 2, (a2[1] + b2[1]) / 2]; ctx.quadraticCurveTo(m[0] + (m[0] - cx) * .12, m[1] + (m[1] - cy) * .12, ...b2); }
-    ctx.closePath(); ctx.fillStyle = shade([132 * (.25 + light), 110 * (.25 + light), 66 * (.25 + light)], (rnd() - .5) * 14); ctx.fill();
-    // a darker shadow toward the bottom of each face, where it meets the bale below
-    ctx.save(); ctx.clip(); const g = ctx.createLinearGradient(0, Math.min(q[0][1], q[1][1]), 0, Math.max(q[2][1], q[3][1])); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(20,12,4,.35)'); ctx.fillStyle = g; ctx.fillRect(cx - 400, cy - 400, 800, 800); ctx.restore();
-    // loose straw poking out of the edges
-    for (let i = 0; i < 10; i++) { const t = rnd(), e = Math.floor(rnd() * 4), a2 = q[e], b2 = q[(e + 1) % 4], p0 = [lerp(a2[0], b2[0], t), lerp(a2[1], b2[1], t)], ang = rnd() * TAU, len = 4 + rnd() * 8; ctx.strokeStyle = `rgba(${220 * (.3 + light)},${190 * (.3 + light)},${120 * (.3 + light)},.8)`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(...p0); ctx.lineTo(p0[0] + Math.cos(ang) * len, p0[1] + Math.sin(ang) * len); ctx.stroke(); }
-    // straw grain on the face
-    for (let i = 0; i < 26; i++) {
-      const u = rnd(), v = rnd(), p0 = [lerp(lerp(q[0][0], q[1][0], u), lerp(q[3][0], q[2][0], u), v), lerp(lerp(q[0][1], q[1][1], u), lerp(q[3][1], q[2][1], u), v)];
-      ctx.strokeStyle = `rgba(${210 * (.3 + light)},${180 * (.3 + light)},${110 * (.3 + light)},.5)`; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(...p0); ctx.lineTo(p0[0] + (rnd() - .5) * 10, p0[1] + (rnd() - .5) * 4); ctx.stroke();
-    }
-  }
-  for (const t of [.3, .7]) {
-    ctx.strokeStyle = 'rgba(40,30,20,.7)'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(...P(c(l * t, 0, 0))); ctx.lineTo(...P(c(l * t, 0, h))); ctx.lineTo(...P(c(l * t, w, h))); ctx.stroke();
-  }
-}
-
-function stack(ctx, rnd) {
-  // stepped: more bales at the back and bottom, the front rows taken down unevenly through the winter
+// The barn, built in its own frame: u along the barn (A), up, v back from the open front (B). Posts and
+// sagging beams, the dark back wall, the stepped stack of bales and the corrugated roof, lit by the lamp.
+function barn(scene, make, rnd) {
+  const g = new THREE.Group(); g.matrixAutoUpdate = false; scene.add(g);
+  g.matrix.makeBasis(V3(A), new THREE.Vector3(0, 1, 0), V3(B)).setPosition(V3(O));
+  const piece = (geo, material, [u, h, v], cast = true) => { const m = new THREE.Mesh(geo, material); m.position.set(u, h, v); m.castShadow = cast; m.receiveShadow = true; g.add(m); return m; };
+  const lbox = (w, h, d, material, [u, y, v], cast) => { const geo = new THREE.BoxGeometry(w, h, d); geo.translate(0, h / 2, 0); return piece(geo, material, [u, y, v], cast); };
+  // back wall boards in deep shadow
+  const boards = painted(make, 256, 128, (c, w, h) => { for (let x = 0; x < w; x += 8) { c.fillStyle = shade([62, 52, 46], (rnd() - .5) * 26); c.fillRect(x, 0, 7, h); } });
+  boards.wrapS = THREE.RepeatWrapping; boards.repeat.x = 3;
+  lbox(LEN, EAVE_B, .06, new THREE.MeshStandardMaterial({ map: boards, roughness: 1 }), [LEN / 2, 0, DEPTH + .05]);
+  // posts and beams, the front beam sagging between posts
+  const wood = mat(0x6a5444, { roughness: .9 });
+  for (let u = 0; u <= LEN + .01; u += 3) { lbox(.22, EAVE_B, .22, wood, [u, 0, DEPTH]); lbox(.22, EAVE_F + (u % 6 ? -.1 : 0), .22, wood, [u, 0, 0]); }
+  for (const [v, h] of [[0, EAVE_F], [DEPTH, EAVE_B]]) for (let i = 0; i < 4; i++) { const b = lbox(3.05, .24, .2, mat(0x4a3a2e, { roughness: .9 }), [i * 3 + 1.5, h - .3, v]); b.rotation.z = (i % 2 ? 1 : -1) * .015; }
+  // the stack: tall at the back left, eaten into from the front in ragged steps, a few bales knocked askew
   const bales = [];
-  // the stack has been eaten into from the front and the right: tall at the back left, ragged steps
-  // toward us, a few bales knocked askew
-  for (let layer = 0; layer < 6; layer++) {
-    for (let row = 0; row < 7; row++) {
-      const depthRows = Math.max(0, Math.round(9 - layer * 1.2 - row * .5 - rnd() * 2));
-      for (let d = 0; d < depthRows; d++) {
-        if (rnd() < .05) continue;
-        const loose = d === depthRows - 1 ? .12 : .03;
-        bales.push([1.2 + row * 1.05 + (rnd() - .5) * loose * 2, DEPTH - .55 - d * .5 + (rnd() - .5) * loose, layer * .37]);
-      }
+  for (let layer = 0; layer < 6; layer++) for (let row = 0; row < 7; row++) {
+    const depthRows = Math.max(0, Math.round(9 - layer * 1.2 - row * .5 - rnd() * 2));
+    for (let d = 0; d < depthRows; d++) {
+      if (rnd() < .05) continue;
+      const loose = d === depthRows - 1 ? .12 : .03;
+      if (DEPTH - .55 - d * .5 > -.2) bales.push({ u: 1.2 + row * 1.05 + (rnd() - .5) * loose * 2, v: DEPTH - .55 - d * .5 + (rnd() - .5) * loose, h: layer * .37, turn: (rnd() - .5) * loose * 1.5 });
     }
   }
-  // draw from far to near: deeper rows first, low layers first, left to right away from us
-  bales.sort((p, q) => q[1] - p[1] || p[2] - q[2] || q[0] - p[0]);
-  for (const b of bales) if (b[1] > -0.2) bale(ctx, rnd, b);
-}
-
-function frame(ctx, rnd) {
-  // back wall boards in deep shadow, then the posts and beams
-  const back = (u, v) => P(at(u * LEN, DEPTH, EAVE_B * (1 - v)));
-  paint.planks(ctx, back, rnd, { along: 'v', width: [.02, .03], base: [40, 34, 30], streaks: 2 });
-  const post = (u, v, top) => {
-    const r = .11, a = at(u, v, 0), b = at(u, v, top), side = mul(A, r);
-    const q = [P(add(b, mul(side, -1))), P(add(b, side)), P(add(a, side)), P(add(a, mul(side, -1)))];
-    const light = Math.min(1, .15 + lampLight(at(u, v, top * .5), unit(v3.sub(LAMP, at(u, v, 1)))));
-    fill(ctx, q, shade([90 * light + 20, 72 * light + 16, 56 * light + 14], (rnd() - .5) * 10));
-  };
-  for (let u = 0; u <= LEN + .01; u += 3) post(u, DEPTH, EAVE_B);
-  for (let u = 0; u <= LEN + .01; u += 3) post(u, 0, EAVE_F + (u % 6 ? -.1 : 0));
-  const beam = (v, h) => {
-    const pts = [];
-    for (let i = 0; i <= 16; i++) { const u = i / 16 * LEN; pts.push(P(at(u, v, h - .12 * Math.sin(Math.PI * i / 16 * 4) ** 2))); }
-    ctx.strokeStyle = '#2a2018'; ctx.lineWidth = 9; ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke();
-  };
-  beam(0, EAVE_F); beam(DEPTH, EAVE_B);
-}
-
-// Corrugated roof: sloping from the front eave down to the back, in ribbed sheets with rust streaks.
-function roof(ctx, rnd) {
-  const sheet = (u, v) => P(at(-.3 + u * (LEN + .6), -.5 + v * (DEPTH + 1), lerp(EAVE_F + .25, EAVE_B + .1, v) - .1 * Math.sin(Math.PI * u * 4) ** 2 * (1 - v * .5)));
-  const outline = paint.outline(sheet, 16);
-  fill(ctx, outline, '#3a3634');
-  for (let i = 0; i <= 120; i++) {
-    const u = i / 120, a = sheet(u, 0), b = sheet(u, 1);
-    ctx.strokeStyle = i % 2 ? 'rgba(120,116,112,.35)' : 'rgba(10,10,12,.45)'; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
-  }
-  for (let i = 0; i < 50; i++) {
-    const u = rnd(), v0 = rnd() * .6, a = sheet(u, v0), b = sheet(u + (rnd() - .5) * .01, v0 + .1 + rnd() * .4);
-    ctx.strokeStyle = `rgba(130,62,30,${.15 + rnd() * .25})`; ctx.lineWidth = 1.5 + rnd() * 4;
-    ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
-  }
-  // the front edge, rolled and dented, catching a line of lamp light underneath
-  const edge = [];
-  for (let i = 0; i <= 30; i++) edge.push(sheet(i / 30, 0));
-  ctx.strokeStyle = '#1e1c1c'; ctx.lineWidth = 5; ctx.beginPath(); edge.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,180,110,.25)'; ctx.lineWidth = 2; ctx.beginPath(); edge.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1] + 4) : ctx.moveTo(p[0], p[1] + 4))); ctx.stroke();
+  const straw = painted(make, 128, 64, (c, w, h) => {
+    c.fillStyle = '#a88a52'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) { c.strokeStyle = shade([200, 170, 104], (rnd() - .5) * 60, .7); c.lineWidth = 1; const x = rnd() * w, y = rnd() * h; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (rnd() - .5) * 14, y + (rnd() - .5) * 4); c.stroke(); }
+    c.fillStyle = 'rgba(40,30,20,.75)'; for (const t of [.3, .7]) c.fillRect(t * w - 1, 0, 2, h);
+  });
+  const geo = new THREE.BoxGeometry(1, .36, .46); geo.translate(.5, .18, .23);
+  const stack = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ map: straw, roughness: 1 }), bales.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3(), c = new THREE.Color();
+  bales.forEach((b, i) => { stack.setMatrixAt(i, m.compose(p.set(b.u, b.h, b.v), q.setFromEuler(e.set(0, b.turn, 0)), one)); const k = .85 + rnd() * .3; stack.setColorAt(i, c.setRGB(k, k * .97, k * .9)); });
+  stack.castShadow = stack.receiveShadow = true; g.add(stack);
+  // the corrugated roof sloping from the front eave to the back, sagging between rafters, ribbed and rust-streaked
+  const sheet = painted(make, 512, 256, (c2, w, h) => {
+    for (let x = 0; x < w; x++) { const v = 96 + 30 * Math.sin(x / w * TAU * 90); c2.fillStyle = `rgb(${v},${v - 4},${v - 8})`; c2.fillRect(x, 0, 1, h); }
+    for (let i = 0; i < 60; i++) { c2.fillStyle = `rgba(140,64,30,${.15 + rnd() * .3})`; c2.fillRect(rnd() * w, rnd() * h * .4, 2 + rnd() * 8, h * (.1 + rnd() * .5)); }
+  });
+  const rg = new THREE.PlaneGeometry(1, 1, 48, 6), rp = rg.attributes.position, ruv = rg.attributes.uv;
+  for (let i = 0; i < rp.count; i++) { const u = ruv.getX(i), v = 1 - ruv.getY(i); rp.setXYZ(i, -.3 + u * (LEN + .6), lerp(EAVE_F + .25, EAVE_B + .1, v) - .1 * Math.sin(Math.PI * u * 4) ** 2 * (1 - v * .5), -.5 + v * (DEPTH + 1)); }
+  rg.computeVertexNormals();
+  piece(rg, new THREE.MeshStandardMaterial({ map: sheet, roughness: .7, metalness: .2, side: THREE.DoubleSide }), [0, 0, 0]);
+  // the lamp's light, from where it hangs under the front beam
+  const local = new THREE.Vector3(...V3(LAMP).toArray()).applyMatrix4(new THREE.Matrix4().copy(g.matrix).invert());
+  const lamp = new THREE.PointLight(0xffb468, 7, 16, 1.4); lamp.position.copy(local); lamp.castShadow = true; lamp.shadow.mapSize.set(1024, 1024); lamp.shadow.bias = -.002; g.add(lamp);
 }
 
 function createScene(createCanvas) {
@@ -150,9 +105,13 @@ function createScene(createCanvas) {
   const rnd = paint.seeded(91011);
   const plate = make(W, H), ctx = plate.getContext('2d');
   sky(ctx, rnd);
-  frame(ctx, rnd);
-  stack(ctx, rnd);
-  roof(ctx, rnd);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0x3a4660, 0x141810, .9));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: 0x060504, opacity: .55 }));
+  ground.position.z = -20; ground.receiveShadow = true; scene.add(ground);
+  barn(scene, make, rnd);
+  ctx.drawImage(stage.render(make, scene, stage.camera(VIEW), { exposure: 1.2 }), 0, 0);
+  stage.dispose(scene);
   paint.applyTexture(ctx, make, 9101, .4, 0, 0, W, H, true);
   const lamp = P(LAMP), floor = P(add(LAMP, [0, -3.4, -2]));
   paint.lighting(make, { skyline: HORIZON, ambient: [.5, .54, .66], lights: [paint.LIGHT.lamp(lamp[0], lamp[1] + 60, .6, 520, 360), paint.LIGHT.lamp(floor[0], floor[1], .5, 600, 220)] })(ctx);

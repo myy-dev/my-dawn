@@ -5,6 +5,7 @@
 // a line of old timber telephone poles follows it, each leaning its own way, crossarms carrying glass
 // insulators, wires sagging between them in real catenaries. The snow has only dusted the fields: dark
 // stubble rows show through in streaks. A crow sits on the nearest wire. Snow falls, thin and steady.
+// Left 2D: the poles and wires are thin lines at this distance, the wires already true catenaries in metres, over a field of dusted snow.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, camera, v3 } = paint;
 const { add, mul } = v3;

@@ -5,6 +5,7 @@
 // carries a line of potato plants, leafy mounds of compound leaves heavy with water, and the furrows
 // between them are full, holding strips of the pink-grey sky. A tool shed stands at the far headland under
 // a thinning mist. Now and then a drop gathers at a leaf tip and falls, ringing the water below.
+// Left 2D: it is leafy potato plants and water standing in the furrows; foliage and reflections.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, shade, camera } = paint;
 

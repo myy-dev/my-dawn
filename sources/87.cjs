@@ -5,6 +5,7 @@
 // each with its own height, lean and heavy bearded ear; behind them the field runs off to a low horizon
 // where one old oak stands and a farmhouse window burns. A thin crescent moon. Gusts roll across the field
 // as travelling bands of light and shadow, and the near stalks bow as each gust reaches them.
+// Left 2D: it is wheat stalks and ears close up, bowing to each gust every frame; foliage, drawn through the camera already.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, pathOf, shade, camera } = paint;
 

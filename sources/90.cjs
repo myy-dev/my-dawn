@@ -6,6 +6,7 @@
 // secondary branches and a haze of twigs. A few apples were left on the high branches. The grass between
 // the rows is silvered with frost, the moon throws the trees' branch shadows across it, and a mist lies
 // low down the rows. A ladder still leans into the nearest tree; a crate of windfalls sits at its foot.
+// Left 2D: the orchard is branching trees and their moon shadows, already grown in metres; organic forms that 3D boxes and tubes would stiffen.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, shade, camera, groundShadow, v3 } = paint;
 const { add, mul, unit } = v3;

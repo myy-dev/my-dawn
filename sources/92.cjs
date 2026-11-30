@@ -6,6 +6,7 @@
 // wet grass, one grazing with its head down, one lifting its head toward us. A great field maple stands
 // half lost in the fog behind them. Fog drifts across in three layers at their own speeds, and the wind
 // combs the grass in passing waves.
+// Left 2D: it is horses, grass combed by the wind and fog in layers; nothing in it is built.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, pathOf, shade, camera, v3 } = paint;
 const { add } = v3;

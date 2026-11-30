@@ -6,6 +6,7 @@
 // from it off into the soft distance. Wild grasses stand in front and behind: foxtails, timothy, bent
 // seed heads, each rimmed white with hoar. The far field is out of focus, a wash of blue shadow and the
 // first warm light low behind it. The wind moves the grass a little.
+// Left 2D: it is a close-up of frost on grass and a weathered post with a soft background; texture, not form.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, pathOf, wobble } = paint;
 

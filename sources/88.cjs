@@ -6,11 +6,16 @@
 // ladder. The barn's roof breaks partway down; a sliding door hangs on its rail. The gravel yard is white
 // with frost and cut by tractor ruts. A yard light on a pole is the only lamp, and it throws the silos'
 // shadows long across the frost. Clouds drift over a pale moon.
+// The silos, the barn and the yard light are 3D, lit by the lamp and the moon, and their shadows fall on the
+// frost. The sky, the frosted yard with its ruts, the far farmhouse and the drifting clouds are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, edge, glow, pathOf, planks, shade, camera, lambert, v3 } = paint;
-const { add, mul, unit, UP } = v3;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow, pathOf, shade, camera, v3 } = paint;
+const { THREE, box, cyl, mat, painted } = stage;
+const { add, mul, unit } = v3;
 
-const cam = camera({ x: 0, y: 1.7, z: 0, yaw: -.08, pitch: -.06, focal: 1150, cx: 960, cy: 600 });
+const VIEW = { x: 0, y: 1.7, z: 0, yaw: -.08, pitch: -.06, focal: 1150, cx: 960, cy: 600 };
+const cam = camera(VIEW);
 const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
 const HORIZON = cam.project([0, 1.7, 1e6])[1];
 const LAMP = [1.8, 6, 21];                       // the yard light on its pole
@@ -22,9 +27,6 @@ function vertical(ctx, y0, y1, stops) {
   stops.forEach(([t, c]) => g.addColorStop(t, c));
   return g;
 }
-// How much light a surface gets from the yard lamp and the moon together, 0..1.
-const lit = (point, normal) => Math.min(1, lambert(normal, TO_MOON) * .35 + lambert(normal, unit(v3.sub(LAMP, point))) * 7 / (3 + Math.hypot(...v3.sub(LAMP, point))));
-
 function sky(ctx, rnd) {
   ctx.fillStyle = vertical(ctx, 0, HORIZON, [[0, '#0b1020'], [.6, '#1e2638'], [1, '#3a4254']]);
   ctx.fillRect(0, 0, W, HORIZON + 4);
@@ -34,92 +36,82 @@ function sky(ctx, rnd) {
   paint.ridgeline(ctx, HORIZON + 2, 26, [32, 38, 48], 81, [[300, 1], [60, .5], [12, .3]], HORIZON + 40);
 }
 
-// A vertical cylinder seen by this camera: shades it in narrow vertical strips by how each faces the light.
-function cylinder(ctx, base, radius, height, color, rnd, { ribs = 0, hoops = [], staves = 0 } = {}) {
-  const view = Math.atan2(-base[2], -base[0]), strips = 28, pts = [];
-  for (let s = 0; s < strips; s++) {
-    const a0 = view - Math.PI / 2 + s / strips * Math.PI, a1 = view - Math.PI / 2 + (s + 1) / strips * Math.PI, am = (a0 + a1) / 2;
-    const p = a => add(base, [Math.cos(a) * radius, 0, Math.sin(a) * radius]);
-    const n = [Math.cos(am), 0, Math.sin(am)], light = lit(add(p(am), [0, height * .5, 0]), n);
-    const q = [add(p(a0), [0, height, 0]), add(p(a1), [0, height, 0]), p(a1), p(a0)].map(P);
-    const g = ctx.createLinearGradient(q[0][0], q[0][1], q[3][0], q[3][1]);
-    g.addColorStop(0, shade(color.map(c => c * (.35 + light * .9)), 6)); g.addColorStop(1, shade(color.map(c => c * (.35 + light * .9)), -22));
-    fill(ctx, q, g);
-    if (ribs && s % 2) { ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(...q[1]); ctx.lineTo(...q[2]); ctx.stroke(); }
-    pts.push(q);
-  }
-  // staves: the concrete silo is built of stacked blocks, offset course to course
-  for (let c = 0; c < staves; c++) {
-    const y = height * c / staves;
-    const ring = [];
-    for (let s = 0; s <= 20; s++) { const a = view - Math.PI / 2 + s / 20 * Math.PI; ring.push(P(add(base, [Math.cos(a) * radius, y, Math.sin(a) * radius]))); }
-    ctx.strokeStyle = 'rgba(20,20,26,.28)'; ctx.lineWidth = 1; ctx.beginPath(); ring.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke();
-  }
-  for (const y of hoops) {
-    const ring = [];
-    for (let s = 0; s <= 24; s++) { const a = view - Math.PI / 2 + s / 24 * Math.PI; ring.push(P(add(base, [Math.cos(a) * (radius + .03), y, Math.sin(a) * (radius + .03)]))); }
-    ctx.strokeStyle = '#1e1e24'; ctx.lineWidth = 2.4; ctx.beginPath(); ring.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke();
-  }
-  // rust and lime run down from the hoops and the top in streaks
-  for (let i = 0; i < 30; i++) {
-    const a = view - Math.PI / 2 + (.1 + rnd() * .8) * Math.PI, y0 = height * (.4 + rnd() * .6), y1 = y0 - height * (.1 + rnd() * .35);
-    const p0 = P(add(base, [Math.cos(a) * radius, y0, Math.sin(a) * radius])), p1 = P(add(base, [Math.cos(a) * radius, y1, Math.sin(a) * radius]));
-    ctx.strokeStyle = ribs ? `rgba(120,60,30,${.12 + rnd() * .15})` : `rgba(200,200,190,${.06 + rnd() * .08})`; ctx.lineWidth = 1 + rnd() * 2.5;
-    ctx.beginPath(); ctx.moveTo(...p0); ctx.lineTo(...p1); ctx.stroke();
-  }
-  return view;
-}
-
-// A roof of revolution over a cylinder: a dome (profile bulging) or a cone, in rings of shaded segments.
-function roofOf(ctx, base, radius, rise, dome, color) {
-  const view = Math.atan2(-base[2], -base[0]), rings = 8, segs = 24;
-  for (let r = 0; r < rings; r++) {
-    const t0 = r / rings, t1 = (r + 1) / rings;
-    const prof = t => [radius * (dome ? Math.cos(t * Math.PI / 2) : 1 - t) * 1.04, rise * (dome ? Math.sin(t * Math.PI / 2) : t)];
-    const [r0, h0] = prof(t0), [r1, h1] = prof(t1);
-    for (let s = 0; s < segs; s++) {
-      const a0 = view - Math.PI / 2 - .2 + s / segs * (Math.PI + .4), a1 = view - Math.PI / 2 - .2 + (s + 1) / segs * (Math.PI + .4), am = (a0 + a1) / 2;
-      const n = unit([Math.cos(am) * (h1 - h0), r0 - r1, Math.sin(am) * (h1 - h0)]);
-      const point = add(base, [Math.cos(am) * r0, h0, Math.sin(am) * r0]), light = lit(point, n);
-      fill(ctx, [[a0, r0, h0], [a1, r0, h0], [a1, r1, h1], [a0, r1, h1]].map(([a, rr, hh]) => P(add(base, [Math.cos(a) * rr, hh, Math.sin(a) * rr]))),
-        shade(color.map(c => c * (.35 + light * .9)), 0));
-    }
-  }
-}
-
-// The barn: gambrel profile (steep lower slopes, shallow upper), in metres.
+// The silos, the barn and the yard light, built in metres and lit by the lamp and the moon.
+const SILOS = [{ base: [6, 0, 33], r: 3, h: 15 }, { base: [13, 0, 42], r: 3.4, h: 12 }];
+const V3 = ([x, y, z]) => new THREE.Vector3(x, y, -z);
 const BT = -.72, BA = [Math.cos(BT), 0, Math.sin(BT)], BB = [-Math.sin(BT), 0, Math.cos(BT)];
 const BO = [-16, 0, 36], BLEN = 14, BW = 10, BWALL = 4;
 const gambrel = [[0, BWALL], [1.2, 6.4], [BW / 2, 8.2], [BW - 1.2, 6.4], [BW, BWALL]];   // across, height
-function barn(ctx, rnd) {
-  const sideWall = (u, v) => P(add(BO, mul(BA, u * BLEN), mul(UP, BWALL * (1 - v) - .1 * Math.sin(Math.PI * u) * (1 - v))));
-  planks(ctx, sideWall, rnd, { along: 'v', width: [.018, .026], base: [110, 46, 40], vary: 22, streaks: 3 });
-  const outline = paint.outline(sideWall, 16);
-  fill(ctx, outline, `rgba(6,8,20,${.65 - lit(add(BO, mul(BA, 7), [0, 2, 0]), mul(BB, -1)) * .6})`);
-  // gable end facing us, in the gambrel profile, with a hay door and its hood
-  const g3 = ([across, h]) => add(BO, mul(BA, BLEN), mul(BB, across), mul(UP, h));
-  const gable = [g3([0, 0]), ...gambrel.map(g3), g3([BW, 0])].map(P);
-  ctx.save(); pathOf(ctx, gable); ctx.clip();
-  planks(ctx, (u, v) => P(g3([u * BW, 8.4 * (1 - v)])), rnd, { along: 'v', width: [.035, .05], base: [124, 54, 46], vary: 22, streaks: 5 });
-  fill(ctx, gable, `rgba(6,8,20,${.6 - lit(g3([BW / 2, 3]), BA) * .6})`);
-  ctx.restore();
-  // white trim along the gambrel edge, the barn's signature
-  ctx.strokeStyle = '#a8a69c'; ctx.lineWidth = 5; ctx.beginPath(); gambrel.map(g3).map(P).forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p))); ctx.stroke();
-  const door = [g3([BW * .3, 3.4]), g3([BW * .7, 3.4]), g3([BW * .7, 0]), g3([BW * .3, 0])].map(P);
-  fill(ctx, door, '#3a1a16');
-  planks(ctx, door, rnd, { along: 'v', width: [.14, .2], base: [100, 44, 38], streaks: 2 });
-  ctx.strokeStyle = '#c0beb2'; ctx.lineWidth = 4;
-  ctx.beginPath(); ctx.moveTo(...door[0]); ctx.lineTo(...door[1]); ctx.lineTo(...door[2]); ctx.lineTo(...door[3]); ctx.closePath(); ctx.moveTo(...door[0]); ctx.lineTo(...door[2]); ctx.moveTo(...door[1]); ctx.lineTo(...door[3]); ctx.stroke();
-  const rail = [g3([BW * .2, 3.6]), g3([BW * .8, 3.6])].map(P);
-  ctx.strokeStyle = '#1a1a1e'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(...rail[0]); ctx.lineTo(...rail[1]); ctx.stroke();
-  const loft = [g3([BW * .4, 6.2]), g3([BW * .6, 6.2]), g3([BW * .6, 4.8]), g3([BW * .4, 4.8])].map(P);
-  fill(ctx, loft, '#22100e');
-  // the visible roof slopes: lower steep and upper shallow, dark shingles, a sag along the ridge
-  for (const [a, b, tone] of [[gambrel[0], gambrel[1], 46], [gambrel[1], gambrel[2], 56]]) {
-    const map = (u, v) => P(add(BO, mul(BA, -.3 + u * (BLEN + .6)), mul(BB, lerp(b[0], a[0], v)), mul(UP, lerp(b[1], a[1], v) - .18 * Math.sin(Math.PI * u) * (1 - v * .5))));
-    paint.shingles(ctx, map, rnd, { rows: 10, cols: 22, base: [tone, tone - 2, tone + 4], moss: [tone + 4, tone + 10, tone - 4], mossAt: .75, seed: tone });
-    fill(ctx, paint.outline(map, 12), 'rgba(10,12,26,.35)');
+
+function silos(scene, make, rnd) {
+  const [con, steel] = SILOS;
+  // the old concrete stave silo: stacked blocks offset course to course, lime streaks, steel hoops, a dome cap
+  const blocks = painted(make, 512, 512, (c, w, h) => {
+    c.fillStyle = '#5a5650'; c.fillRect(0, 0, w, h);
+    for (let r = 0; r < 38; r++) for (let k = 0; k < 24; k++) { c.fillStyle = shade([178, 170, 156], (rnd() - .5) * 22); c.fillRect((k + (r % 2) * .5) / 24 * w + 1, r / 38 * h + 1, w / 24 - 2, h / 38 - 2); }
+    for (let i = 0; i < 40; i++) { c.strokeStyle = `rgba(210,210,200,${.08 + rnd() * .1})`; c.lineWidth = 2 + rnd() * 5; const x = rnd() * w, y = rnd() * h * .5; c.beginPath(); c.moveTo(x, y); c.lineTo(x, y + h * (.1 + rnd() * .4)); c.stroke(); }
+  });
+  blocks.wrapS = THREE.RepeatWrapping; blocks.repeat.x = 2;
+  cyl(scene, con.base, { r: con.r, h: con.h, seg: 48 }, new THREE.MeshStandardMaterial({ map: blocks, roughness: .95 }));
+  for (const y of [2, 4.5, 7, 9.5, 12, 14.5]) { const t = new THREE.Mesh(new THREE.TorusGeometry(con.r + .03, .05, 6, 64), mat(0x2a2a30, { roughness: .6, metalness: .4 })); t.rotation.x = Math.PI / 2; t.position.copy(V3(add(con.base, [0, y, 0]))); scene.add(t); }
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(con.r * 1.04, 32, 10, 0, TAU, 0, Math.PI / 2), mat(0x9a9084, { roughness: .9 }));
+  dome.scale.y = 2.4 / con.r; dome.position.copy(V3(add(con.base, [0, con.h, 0]))); dome.castShadow = true; scene.add(dome);
+  // the younger corrugated steel silo with its conical roof and caged ladder
+  const ribs = painted(make, 512, 64, (c, w, h) => { for (let x = 0; x < w; x++) { const v = 150 + 40 * Math.sin(x / w * TAU * 60); c.fillStyle = `rgb(${v},${v + 4},${v + 10})`; c.fillRect(x, 0, 1, h); } for (let i = 0; i < 30; i++) { c.fillStyle = `rgba(120,60,30,${.1 + rnd() * .15})`; c.fillRect(rnd() * w, 0, 2 + rnd() * 4, h * (.2 + rnd() * .8)); } });
+  ribs.wrapS = THREE.RepeatWrapping;
+  cyl(scene, steel.base, { r: steel.r, h: steel.h, seg: 64 }, new THREE.MeshStandardMaterial({ map: ribs, roughness: .6, metalness: .15 }));
+  cyl(scene, add(steel.base, [0, steel.h, 0]), { r: steel.r * 1.05, rTop: .15, h: 2.6, seg: 48 }, mat(0x9a9ea4, { roughness: .55, metalness: .15 }));
+  const a = Math.atan2(-steel.base[2], -steel.base[0]) - .5, iron = mat(0x2a2a30, { roughness: .6, metalness: .4 });
+  const out = (d, y, side = 0) => add(steel.base, [Math.cos(a) * (steel.r + d) - Math.sin(a) * side, y, Math.sin(a) * (steel.r + d) + Math.cos(a) * side]);
+  for (const side of [-.22, .22]) cyl(scene, out(.15, 0, side), { r: .025, h: steel.h, seg: 5 }, iron);
+  for (let y = .6; y < steel.h; y += .45) box(scene, out(.15, y, 0), [.44, .03, .03], iron, { rot: [0, -a - Math.PI / 2, 0] });
+  for (let y = 2.4; y < steel.h; y += 1.2) { const hoop = new THREE.Mesh(new THREE.TorusGeometry(.42, .02, 4, 16, Math.PI), iron); hoop.position.copy(V3(out(.15, y))); hoop.rotation.set(Math.PI / 2, 0, a + Math.PI); scene.add(hoop); }
+}
+
+// The barn: a gambrel profile (steep lower slopes, shallow upper) extruded along its length, built in its own
+// frame (across, up, along) and set down on the yard at its corner, turned to the angle it stands at.
+function barn(scene, make, rnd) {
+  const g = new THREE.Group();
+  g.matrixAutoUpdate = false;
+  g.matrix.makeBasis(V3(BB), new THREE.Vector3(0, 1, 0), V3(BA)).setPosition(V3(BO));
+  scene.add(g);
+  const boards = (base, width) => { const t = painted(make, 256, 256, (c, w, h) => { for (let x = 0; x < w; x += width) { c.fillStyle = shade(base, (rnd() - .5) * 36); c.fillRect(x, 0, width - 1, h); c.fillStyle = 'rgba(10,6,6,.6)'; c.fillRect(x + width - 1, 0, 1, h); } }); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+  const red = boards([128, 54, 44], 10); red.repeat.set(1 / 4, 1 / 4);
+  const wall = new THREE.MeshStandardMaterial({ map: red, roughness: .9, side: THREE.DoubleSide });
+  const add3 = (m, cast = true) => { m.castShadow = cast; m.receiveShadow = true; g.add(m); return m; };
+  const outline = [[0, 0], ...gambrel, [BW, 0]].map(([x, y]) => new THREE.Vector2(x, y));
+  for (const z of [0, BLEN]) add3(new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(outline)), wall)).position.z = z;
+  const long = red.clone(); long.repeat.set(BLEN / 4, BWALL / 4);
+  const sideWall = new THREE.MeshStandardMaterial({ map: long, roughness: .9, side: THREE.DoubleSide });
+  for (const x of [0, BW]) { const side = add3(new THREE.Mesh(new THREE.PlaneGeometry(BLEN, BWALL), sideWall)); side.rotation.y = Math.PI / 2; side.position.set(x, BWALL / 2, BLEN / 2); }
+  // the roof: four slopes of dark shingles, a little past the gables
+  const shingles = painted(make, 256, 256, (c, w, h) => { c.fillStyle = '#1e1e22'; c.fillRect(0, 0, w, h); for (let r = 0; r < 16; r++) for (let k = 0; k < 16; k++) { c.fillStyle = shade([64, 62, 68], (rnd() - .5) * 26); c.fillRect((k + (r % 2) * .5) * 16 + 1, r * 16 + 1, 14, 14); } });
+  shingles.wrapS = shingles.wrapT = THREE.RepeatWrapping;
+  const roof = new THREE.MeshStandardMaterial({ map: shingles, roughness: .95, side: THREE.DoubleSide });
+  for (let i = 0; i < 4; i++) {
+    const [x0, y0] = gambrel[i], [x1, y1] = gambrel[i + 1], w = Math.hypot(x1 - x0, y1 - y0) + .15, t = shingles.clone(); t.repeat.set(w / 2, (BLEN + .6) / 2);
+    const geo = new THREE.BoxGeometry(w, .08, BLEN + .6), m = add3(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: t, roughness: .95 })));
+    m.position.set((x0 + x1) / 2, (y0 + y1) / 2 + .04, BLEN / 2); m.rotation.z = Math.atan2(y1 - y0, x1 - x0);
   }
+  // white trim along the gambrel edge of the near gable, the hay door with its X brace, the rail and the loft door
+  const trim = mat(0xb8b6ac, { roughness: .8 });
+  const edgePath = new THREE.CurvePath(); for (let i = 0; i < 4; i++) edgePath.add(new THREE.LineCurve3(new THREE.Vector3(...gambrel[i], BLEN + .05), new THREE.Vector3(...gambrel[i + 1], BLEN + .05)));
+  add3(new THREE.Mesh(new THREE.TubeGeometry(edgePath, 64, .09, 5), trim));
+  const door = painted(make, 128, 128, (c, w, h) => { for (let x = 0; x < w; x += 16) { c.fillStyle = shade([112, 48, 40], (rnd() - .5) * 30); c.fillRect(x, 0, 15, h); } c.strokeStyle = '#c8c6ba'; c.lineWidth = 7; c.strokeRect(3, 3, w - 6, h - 6); c.beginPath(); c.moveTo(0, 0); c.lineTo(w, h); c.moveTo(w, 0); c.lineTo(0, h); c.stroke(); });
+  const d = add3(new THREE.Mesh(new THREE.BoxGeometry(BW * .4, 3.4, .1), new THREE.MeshStandardMaterial({ map: door, roughness: .9 }))); d.position.set(BW / 2, 1.7, BLEN + .08);
+  const rail = add3(new THREE.Mesh(new THREE.BoxGeometry(BW * .6, .1, .1), mat(0x1a1a1e))); rail.position.set(BW / 2, 3.6, BLEN + .12);
+  const loft = add3(new THREE.Mesh(new THREE.BoxGeometry(BW * .2, 1.4, .06), mat(0x22100e, { roughness: 1 }))); loft.position.set(BW / 2, 5.5, BLEN + .04);
+}
+
+function yardLight(scene) {
+  const iron = mat(0x1c1a1c, { roughness: .7 });
+  cyl(scene, [LAMP[0], 0, LAMP[2]], { r: .1, rTop: .08, h: LAMP[1] + .2, seg: 8 }, iron);
+  box(scene, [LAMP[0] + .5, LAMP[1] + .1, LAMP[2]], [1.2, .2, .4], iron);
+  box(scene, [LAMP[0] + .8, LAMP[1] - .02, LAMP[2]], [.4, .1, .3], new THREE.MeshBasicMaterial({ color: 0xfff0d0 }), { cast: false });
+  const light = new THREE.SpotLight(0xffd8a8, 70, 0, 1.25, .8, 1.7);
+  light.position.copy(V3([LAMP[0] + .8, LAMP[1] - .2, LAMP[2]])); light.target.position.copy(V3([LAMP[0] + 3, 0, LAMP[2] + 8]));
+  light.castShadow = true; light.shadow.mapSize.set(2048, 2048); light.shadow.radius = 3; light.shadow.bias = -.0006; light.shadow.camera.far = 80;
+  scene.add(light, light.target);
 }
 
 // Frosted gravel yard: pale, glittering where the lamp catches it, cut by two curving tractor ruts.
@@ -151,33 +143,19 @@ function createScene(createCanvas) {
   const fh = P([-30, 0, 120]);
   fill(ctx, [[fh[0] - 30, fh[1]], [fh[0] + 26, fh[1]], [fh[0] + 26, fh[1] - 18], [fh[0] - 2, fh[1] - 34], [fh[0] - 30, fh[1] - 18]], '#161a22');
   glow(ctx, fh[0] + 12, fh[1] - 10, 16, 12, '255,190,120', .8);
-  // long lamp shadows of the silos and the pole across the frost, cast from the yard light
-  const silos = [{ base: [6, 0, 33], r: 3, h: 15 }, { base: [13, 0, 42], r: 3.4, h: 12 }];
-  const shadowFrom = (p, rr, h) => {
-    const ring = [];
-    for (let s = 0; s < 16; s++) { const a = s / 16 * TAU; ring.push(add(p, [Math.cos(a) * rr, 0, Math.sin(a) * rr]), add(p, [Math.cos(a) * rr, h, Math.sin(a) * rr])); }
-    return ring;
-  };
-  for (const s of silos) {
-    const dir = unit(v3.sub(add(s.base, [0, s.h * .5, 0]), LAMP));
-    paint.castShadows(ctx, make, cam.project, [shadowFrom(s.base, s.r, Math.min(s.h, LAMP[1] - .3))], [dir[0], Math.min(-.2, dir[1]), dir[2]], { alpha: .35, blur: 8 });
-  }
-  barn(ctx, rnd);
-  // silos: the far steel one first, then the concrete one nearer the lamp
-  cylinder(ctx, silos[1].base, silos[1].r, silos[1].h, [150, 154, 158], rnd, { ribs: 1, hoops: [] });
-  roofOf(ctx, add(silos[1].base, [0, silos[1].h, 0]), silos[1].r, 2.6, false, [130, 134, 140]);
-  cylinder(ctx, silos[0].base, silos[0].r, silos[0].h, [168, 160, 146], rnd, { staves: 38, hoops: [2, 4.5, 7, 9.5, 12, 14.5] });
-  roofOf(ctx, add(silos[0].base, [0, silos[0].h, 0]), silos[0].r, 2.4, true, [120, 112, 100]);
-  // the steel silo's caged ladder, catching the lamp
-  for (let y = .6; y < silos[1].h; y += .45) {
-    const a = Math.atan2(-silos[1].base[2], -silos[1].base[0]) - .5, p = add(silos[1].base, [Math.cos(a) * (silos[1].r + .15), y, Math.sin(a) * (silos[1].r + .15)]);
-    const q = P(p), q2 = P(add(p, [Math.sin(a) * .4, 0, -Math.cos(a) * .4]));
-    ctx.strokeStyle = 'rgba(40,40,46,.9)'; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(...q); ctx.lineTo(...q2); ctx.stroke();
-  }
-  // the lamp pole and its fixture
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0x7a86a8, 0x30343e, 1.7));
+  const moon = new THREE.DirectionalLight(0xb8c4e0, 1.1); moon.position.copy(V3(mul(TO_MOON, 100))); moon.target.position.set(0, 0, -30);
+  moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048); moon.shadow.radius = 3; Object.assign(moon.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 1, far: 300 });
+  scene.add(moon, moon.target);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: 0x0a0c16, opacity: .5 }));
+  ground.position.z = -60; ground.receiveShadow = true; scene.add(ground);    // only the shadows fall on the 2D frost
+  silos(scene, make, rnd);
+  barn(scene, make, rnd);
+  yardLight(scene);
+  ctx.drawImage(stage.render(make, scene, stage.camera(VIEW), { exposure: 1.2 }), 0, 0);
+  stage.dispose(scene);
   const foot = P([LAMP[0], 0, LAMP[2]]), head = P(LAMP);
-  ctx.strokeStyle = '#1c1a1c'; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(...foot); ctx.lineTo(head[0], head[1] - 10); ctx.stroke();
-  fill(ctx, [[head[0] - 4, head[1] - 12], [head[0] + 30, head[1] - 16], [head[0] + 34, head[1] - 4], [head[0], head[1]]], '#1c1a1c');
   paint.applyTexture(ctx, make, 8801, .4, 0, 0, W, H, true);
   paint.lighting(make, { skyline: HORIZON, ambient: [.6, .64, .76], lights: [paint.LIGHT.lamp(head[0] + 20, foot[1] - 20, .55, 600, 320, [1.25, 1.05, .8])] })(ctx);
   // clouds drift across the moon, one full pass per loop

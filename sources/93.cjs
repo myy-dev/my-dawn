@@ -5,6 +5,7 @@
 // stubble and pasture divided by dark hedgerows with a few trees standing in them, a farm track winding
 // between. The sun is still low on the left and the barley glows; big clouds float high and their shadows
 // slide over the fields and up the far slopes. Close by, the barley heads lean in the wind.
+// Left 2D: it is a landscape seen from far above, fields and hedgerows under sliding cloud shadows; there is no object near enough to model.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, pathOf, shade, camera } = paint;
 

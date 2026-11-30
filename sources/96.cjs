@@ -7,6 +7,7 @@
 // by the lantern, and the stable, the trough and the fence throw long shadows across the snow toward us.
 // The top half of the stall door is open onto warm hay; an old plank trough has frozen over but for one
 // dark hole where drips land. Snow falls in two depths.
+// Left 2D: the stable is already built in metres through a camera, with its own sag, bow and long cast shadows on the snow.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, edge, glow, wobble, pathOf, planks, shade, camera, lambert, groundShadow } = paint;
 
