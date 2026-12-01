@@ -6,6 +6,7 @@
 // acacia stands on the floor, umbrella-shaped and black. Around the bowl the dunes rise again in soft
 // rounded shoulders. Above, the Milky Way arcs across the whole sky, its dust lanes dark, its core low in
 // the south. Starlight is enough to tell sand from salt. A satellite slides across; the stars barely move.
+// Left 2D: it is a wide basin and the Milky Way, terrain and sky; the lone acacia is a small far silhouette.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, v3, noise } = paint;
 

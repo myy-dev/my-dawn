@@ -6,6 +6,7 @@
 // pinch as they climb. High above, the walls almost meet, leaving a winding ribbon of sky full of stars.
 // Starlight is faint; the walls are lit only by the glow from that ribbon, brightest on the overhangs that
 // face up. A thread of sand trickles from a ledge now and then; the stars in the gap twinkle.
+// Left 2D: the canyon walls are flowing banded curves seen from inside, and the ribbon of stars between them is the scene.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, noise, pathOf } = paint;
 

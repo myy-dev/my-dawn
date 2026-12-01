@@ -6,6 +6,7 @@
 // filled to the brim with a level white sea of cloud, and other ridges and summits rise out of it like
 // islands, dark blue, catching a rose rim on their eastern edges. The sky glows from peach to violet. The
 // cloud sea moves: slow swells roll across it and wisps spill over the low saddles.
+// Left 2D: it is ridges standing out of a moving sea of cloud, layered silhouettes and the swell of the cloud.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, v3, noise } = paint;
 

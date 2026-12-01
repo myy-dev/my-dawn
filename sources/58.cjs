@@ -6,6 +6,7 @@
 // every crest and ridge is rimmed in gold while the slopes facing us stay a cool lavender in their own
 // shadow. Ripples catch the light in fine bright lines near the crests. Long tongues of sand stream off the
 // tops in the morning wind; a small flock of birds crosses the glow; the light swells and settles.
+// Left 2D: the star dunes are already a camera-projected terrain rimmed by the low sun, and the streaming sand and birds are the motion.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, v3, noise } = paint;
 

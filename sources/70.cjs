@@ -6,6 +6,7 @@
 // catch the low light in fine lines. A row of old fence posts half buried in drift runs over a rise. The
 // wind is up: ground blizzard streams across the snow in low glittering sheets, pouring over the crests
 // and swirling in the hollows, and points of frost glint where the light catches.
+// Left 2D: the snowfield is already a camera-projected terrain, and the fence posts are too far and small to gain from 3D.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, v3, noise } = paint;
 

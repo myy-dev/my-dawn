@@ -6,6 +6,7 @@
 // silver. In the foreground they stand taller than us and are sharp; behind, they become a pale sea that
 // runs up to a soft ridge against the stars. The Milky Way arcs over the ridge. The wind sends long waves
 // rolling through the plumes; they bow together and rise again.
+// Left 2D: it is thousands of grass plumes waving under the Milky Way; foliage that moves every frame.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, noise } = paint;
 

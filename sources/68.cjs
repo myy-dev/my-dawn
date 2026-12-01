@@ -6,6 +6,7 @@
 // moonlight passes into it, white on the tops, banded with dark lines of old debris. At its foot the water
 // is littered with floating brash ice and a few bergy bits catching the light. The moon's path lies across
 // the water. Small pieces of ice rock on the slow swell; now and then a sliver falls from the face.
+// Left 2D: the ice face is seracs and crevasses glowing blue from within, a lit surface rather than objects, with brash ice rocking on the swell.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, noise, pathOf } = paint;
 

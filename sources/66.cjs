@@ -6,6 +6,7 @@
 // cirques. The topmost tips are struck pink-gold by the sun while everything below is still deep indigo
 // shadow — alpenglow — and the line between light and shadow is very slowly sliding down the faces. Thin
 // cloud streamers hang off the highest summit. The stream glints faintly in the valley.
+// Left 2D: the peaks are already a camera-projected terrain, and the alpenglow line sliding down them is the motion.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, v3, noise } = paint;
 

@@ -6,6 +6,7 @@
 // a single blade of moonlight slants down between them, full of drifting mist, and lands on the canyon
 // floor in a narrow bright strip across a still pool and scattered boulders. Everything outside the beam
 // is near-black blue. Water drips from the rock into the pool and rings spread slowly through the light.
+// Left 2D: the slate cliffs are dark faceted planes around a single beam of misty light; light and mist rather than objects.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, noise, pathOf } = paint;
 

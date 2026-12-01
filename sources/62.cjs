@@ -6,14 +6,39 @@
 // tripod pointing up. The plateau's edge falls away to a sea of low hills under faint mist. The whole sky
 // is stars, the Milky Way rising from the hills. Every so often a meteor streaks across and fades; the
 // short grass shivers in a light wind.
+// The camp is 3D: the ridged mat, the rolled sleeping bag with its straps, the thermos and cup, and the
+// telescope on its tripod, in faint starlight. The sky, the hills, the grass and the meteors are 2D.
 const paint = require('../lib/paint.cjs');
-const { W, H, TAU, lerp, glow, shade, camera, noise, pathOf } = paint;
+const stage = require('../lib/stage.cjs');
+const { W, H, TAU, lerp, glow, shade, camera, noise } = paint;
+const { THREE, box, cyl, mat } = stage;
 
-const cam = camera({ x: 0, y: 1.2, z: 0, yaw: .06, pitch: -.12, focal: 1000, cx: 960, cy: 640 });
+const VIEW = { x: 0, y: 1.2, z: 0, yaw: .06, pitch: -.12, focal: 1000, cx: 960, cy: 640 };
+const cam = camera(VIEW);
 const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
 const HORIZON = cam.project([Math.sin(.06) * 1e6, 1.2, Math.cos(.06) * 1e6])[1];
 
-function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
+const V3 = ([x, y, z]) => new THREE.Vector3(x, y, -z);
+
+function camp(scene) {
+  // the mat, its ridges, and the sleeping bag rolled at its head with two straps
+  const pad = box(scene, [-.4, 0, 4.4], [1.8, .018, 2], mat(0x3a4a78, { roughness: .8 }), { rot: [0, .1, 0] });
+  for (let r = 1; r < 6; r++) box(scene, [-.4 + (r / 6 - .5) * .2, .018, 3.4 + r / 3], [1.78, .012, .05], mat(0x1c2438, { roughness: .8 }), { rot: [0, .1, 0] });
+  const bag = cyl(scene, [-1.2, .2, 5.3], { r: .2, h: 1.4, seg: 20 }, mat(0x8a3a2c, { roughness: .9 }), { rot: [0, 0, -Math.PI / 2] });
+  for (const x of [-.85, -.15]) { const strap = new THREE.Mesh(new THREE.TorusGeometry(.205, .018, 6, 24), mat(0x1a1414)); strap.rotation.y = Math.PI / 2; strap.position.copy(V3([x, .2, 5.3])); strap.castShadow = true; scene.add(strap); }
+  // the thermos and its cup
+  cyl(scene, [.8, 0, 3.6], { r: .05, h: .32, seg: 18 }, mat(0x3a7a64, { roughness: .4, metalness: .3 }));
+  cyl(scene, [.8, .32, 3.6], { r: .055, h: .06, seg: 18 }, mat(0x1a1a1a, { roughness: .5 }));
+  cyl(scene, [1.05, 0, 3.4], { r: .036, rTop: .046, h: .08, seg: 16, open: true }, mat(0xc8c4bc, { roughness: .5, side: THREE.DoubleSide }));
+  // the telescope: three legs from the head, the tube tilted up toward the sky, a dark dew cap
+  const head = [1.8, 1.3, 6], legs = mat(0x0c0e14, { roughness: .5, metalness: .5 });
+  for (const foot of [[1.4, 0, 6.2], [2.2, 0, 6.2], [1.8, 0, 5.6]]) { const t = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(V3(head), V3(foot)), 1, .015, 6), legs); t.castShadow = true; scene.add(t); }
+  const scope = new THREE.Group(); scope.position.copy(V3(head)); scope.rotation.set(.35, 0, -(Math.PI / 2 - .9), 'YXZ'); scene.add(scope);
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .9, 20), mat(0x9a9ea8, { roughness: .35, metalness: .3 })); tube.position.y = .35; tube.castShadow = true; scope.add(tube);
+  const dew = new THREE.Mesh(new THREE.CylinderGeometry(.08, .08, .12, 20, 1, true), mat(0x1a1a1e, { side: THREE.DoubleSide })); dew.position.y = .84; scope.add(dew);
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(12, 12).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: 0x02040a, opacity: .5 }));
+  ground.position.copy(V3([0, 0, 5])); ground.receiveShadow = true; scene.add(ground);
+}
 
 function createScene(createCanvas) {
   const make = createCanvas;
@@ -45,19 +70,15 @@ function createScene(createCanvas) {
   const g = ctx.createLinearGradient(0, edgeY, 0, H); g.addColorStop(0, '#1e2a26'); g.addColorStop(1, '#0a100e');
   ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(0, edgeY + 20); for (let x = 0; x <= W; x += 30) ctx.lineTo(x, edgeY + 12 * Math.sin(x / 300) + 8 * noise(x / 80, 0, 2)); ctx.lineTo(W, H); ctx.fill();
   for (let i = 0; i < 6000; i++) { const y = edgeY + rnd() ** 1.8 * (H - edgeY), x = rnd() * W, h = 2 + (y - edgeY) * .03; ctx.strokeStyle = shade([40, 60, 50], (rnd() - .5) * 30, .6); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + (rnd() - .5) * 2, y - h); ctx.stroke(); }
-  // the camp: mat, sleeping bag roll, thermos, cup, telescope
-  const mat = [P([-1.4, 0, 3.4]), P([.4, 0, 3.4]), P([.6, 0, 5.4]), P([-1.2, 0, 5.4])].map(([x, y]) => [x, y]);
-  fill(ctx, mat, '#26304a'); ctx.strokeStyle = 'rgba(0,0,0,.4)'; ctx.lineWidth = 2; for (let r = 1; r < 6; r++) { const a = [lerp(mat[0][0], mat[3][0], r / 6), lerp(mat[0][1], mat[3][1], r / 6)], b = [lerp(mat[1][0], mat[2][0], r / 6), lerp(mat[1][1], mat[2][1], r / 6)]; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); }
-  const bag = P([-.5, .2, 5.3]), bk = cam.focal / 5.3;
-  ctx.fillStyle = '#4a2a24'; ctx.beginPath(); ctx.ellipse(bag[0], bag[1], .7 * bk, .14 * bk, 0, 0, TAU); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,.35)'; for (let s = -2; s <= 2; s++) { ctx.beginPath(); ctx.ellipse(bag[0] + s * .3 * bk, bag[1], .05 * bk, .2 * bk, 0, 0, TAU); ctx.stroke(); }
-  const th = P([.8, 0, 3.6]), tk = cam.focal / 3.6;
-  fill(ctx, [[th[0] - .05 * tk, th[1]], [th[0] + .05 * tk, th[1]], [th[0] + .05 * tk, th[1] - .32 * tk], [th[0] - .05 * tk, th[1] - .32 * tk]], '#2a5a4a');
-  ctx.fillStyle = '#1a1a1a'; ctx.fillRect(th[0] - .055 * tk, th[1] - .36 * tk, .11 * tk, .06 * tk);
-  const cu = P([1.05, 0, 3.4]); fill(ctx, [[cu[0] - .04 * tk, cu[1]], [cu[0] + .04 * tk, cu[1]], [cu[0] + .05 * tk, cu[1] - .08 * tk], [cu[0] - .05 * tk, cu[1] - .08 * tk]], '#c8c4bc');
-  const tp = P([1.8, 1.3, 6]), tf = P([1.8, 0, 6]), k6 = cam.focal / 6;
-  ctx.strokeStyle = '#0c0e14'; ctx.lineWidth = 3; for (const dx of [-.4, 0, .4]) { ctx.beginPath(); ctx.moveTo(...tp); ctx.lineTo(tf[0] + dx * k6, tf[1] + (dx === 0 ? -.05 : .05) * k6); ctx.stroke(); }
-  ctx.save(); ctx.translate(tp[0], tp[1]); ctx.rotate(-.9); ctx.fillStyle = '#4a4e58'; ctx.fillRect(-.1 * k6, -.07 * k6, .9 * k6, .14 * k6); ctx.fillStyle = '#1a1a1e'; ctx.fillRect(.8 * k6, -.08 * k6, .1 * k6, .16 * k6); ctx.restore();
+  // the camp, in faint starlight with the glow of the Milky Way from high on the right
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0x6a7aa8, 0x1a221e, 4));
+  const galaxy = new THREE.DirectionalLight(0x9aaad0, 1.2); galaxy.position.set(6, 10, -2); galaxy.target.position.copy(V3([0, 0, 5]));
+  galaxy.castShadow = true; galaxy.shadow.mapSize.set(1024, 1024); galaxy.shadow.radius = 6; Object.assign(galaxy.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 30 });
+  scene.add(galaxy, galaxy.target);
+  camp(scene);
+  ctx.drawImage(stage.render(make, scene, stage.camera(VIEW), { exposure: 1.6 }), 0, 0);
+  stage.dispose(scene);
   paint.applyTexture(ctx, make, 6201, .36, 0, 0, W, H, true);
   // near grass blades drawn per frame for the wind
   const blades = Array.from({ length: 900 }, () => { const y = lerp(H - 260, H + 10, rnd() ** .7); return { x: rnd() * W, y, h: 10 + (y - (H - 260)) * .18 * (.6 + rnd() * .6), lag: rnd() * TAU, tone: (rnd() - .5) * 20 }; });

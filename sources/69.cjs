@@ -6,6 +6,7 @@
 // away toward the far shore, some straight, some forking, with frozen bubbles strung beneath them. The
 // moon is low over a line of dark spruce on the far shore and lays a long glossy path across the ice.
 // Snow dust drifts across the surface in thin snakes; a new crack now and then flashes and spreads.
+// Left 2D: it is a flat sheet of black ice with white cracks and drifting snow; nothing stands up from it to model.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, camera, pathOf } = paint;
 

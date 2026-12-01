@@ -6,6 +6,7 @@
 // each lee face steep and falling into blue-black shadow, the crest line between them knife-sharp and
 // sinuous. Fine ripples score the lit slopes. The wind lifts thin veils of sand off the crests and carries
 // them over into the shadow. Stars fill the sky down to the dark line of the farthest dunes.
+// Left 2D: the dunes are already a terrain lit by their slopes through a camera, and the sand veils off the crests are the motion.
 const paint = require('../lib/paint.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, v3, noise } = paint;
 

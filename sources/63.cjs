@@ -6,14 +6,48 @@
 // Beyond it the land drops away into a vast valley: ridge after ridge receding in bluer and paler layers,
 // with rivers of mist lying in the folds between them. The sky over the far ridges warms to peach and
 // gold. The grass bends and recovers in the wind; the mist slowly flows along the valleys.
+// The bench is 3D: its trestle legs, arms, three weathered seat slats (the back one dipping at the right)
+// and the two back rails sagging toward the right end, backlit by the dawn and casting its shadow toward
+// us. The sky, the ridges, the mist, the stones and the grass in the wind are 2D.
 const paint = require('../lib/paint.cjs');
+const stage = require('../lib/stage.cjs');
 const { W, H, TAU, lerp, glow, shade, camera, noise, pathOf } = paint;
+const { THREE, box, mat, painted } = stage;
 
-const cam = camera({ x: 0, y: 1.3, z: 0, yaw: .1, pitch: -.04, focal: 1100, cx: 960, cy: 560 });
+const VIEW = { x: 0, y: 1.3, z: 0, yaw: .1, pitch: -.04, focal: 1100, cx: 960, cy: 560 };
+const cam = camera(VIEW);
 const P = p => { const s = cam.project(p); return [s[0], s[1]]; };
 const HORIZON = cam.project([Math.sin(.1) * 1e6, 1.3, Math.cos(.1) * 1e6])[1];
 
 function fill(ctx, points, style) { pathOf(ctx, points); ctx.fillStyle = style; ctx.fill(); }
+const V3 = ([x, y, z]) => new THREE.Vector3(x, y, -z);
+
+// The bench: two trestles, three seat slats, a back of two rails, the right end of the back sagging.
+function bench(scene, make, rnd) {
+  const Z = 3.2, X0 = -.9, X1 = 1.5, SEAT = .45;
+  const grain = base => painted(make, 256, 32, (c, w, h) => { c.fillStyle = shade(base); c.fillRect(0, 0, w, h); for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(${rnd() < .5 ? '30,26,22' : '220,210,196'},${.08 + rnd() * .14})`; c.fillRect(rnd() * w, rnd() * h, 30 + rnd() * 120, 1); } });
+  const slat = new THREE.MeshStandardMaterial({ map: grain([120, 112, 102]), roughness: .9 }), rail = new THREE.MeshStandardMaterial({ map: grain([122, 114, 104]), roughness: .9 }), leg = mat(0x3a3430, { roughness: .9 });
+  const beam = (a, b, w, d, material) => {
+    const A = V3(a), B = V3(b), m = new THREE.Mesh(new THREE.BoxGeometry(w, A.distanceTo(B), d), material);
+    m.position.copy(A).add(B).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
+    m.castShadow = m.receiveShadow = true; scene.add(m); return m;
+  };
+  for (const x of [X0 + .15, X1 - .15]) {
+    for (const dz of [-.2, .2]) beam([x, 0, Z + dz], [x, SEAT, Z + dz], .08, .08, leg);
+    beam([x, SEAT + .02, Z + .22], [x, .97, Z + .32], .07, .07, leg);
+    beam([x, .68, Z - .24], [x, .7, Z + .3], .07, .1, leg);
+    beam([x, .68, Z - .22], [x, SEAT, Z - .2], .06, .06, leg);
+    box(scene, [x, SEAT - .1, Z], [.06, .06, .5], leg);
+  }
+  for (let s = 0; s < 3; s++) { const z = Z - .18 + s * .14; beam([X0, SEAT, z], [X1, SEAT - .03 * (s === 2), z], .04, .12, slat); }
+  for (const [y, sag] of [[.72, .03], [.92, .1]]) {
+    const curve = new THREE.QuadraticBezierCurve3(V3([X0 - .05, y, Z + .28]), V3([(X0 + X1) / 2, y - sag * .3, Z + .29]), V3([X1 + .05, y - sag, Z + .3]));
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape([[-.05, -.015], [.05, -.015], [.05, .015], [-.05, .015]].map(([a, b]) => new THREE.Vector2(a, b))), { steps: 16, extrudePath: curve, bevelEnabled: false });
+    const m = new THREE.Mesh(g, rail); m.castShadow = m.receiveShadow = true; scene.add(m);
+  }
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(10, 8).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: 0x101814, opacity: .45 }));
+  ground.position.copy(V3([0, .005, 3])); ground.receiveShadow = true; scene.add(ground);
+}
 
 function createScene(createCanvas) {
   const make = createCanvas;
@@ -40,16 +74,16 @@ function createScene(createCanvas) {
   // the foreground ground: a grassy rise with flat stones
   ctx.fillStyle = '#1a2420'; ctx.beginPath(); ctx.moveTo(0, H); ctx.lineTo(0, 820); ctx.bezierCurveTo(500, 790, 1200, 780, W, 840); ctx.lineTo(W, H); ctx.fill();
   for (let i = 0; i < 7; i++) { const x = 760 + i * 70 + (rnd() - .5) * 30, y = 900 + (rnd() - .5) * 20; fill(ctx, paint.wobble([[x - 40, y], [x + 40, y - 4], [x + 44, y + 16], [x - 36, y + 18]], 3, 631 + i, 8), shade([96, 96, 92], (rnd() - .5) * 20)); }
-  // the bench: two trestles, three seat slats, a back of two rails, the right end of the back sagging
-  const bench = (x, y, z) => P([x, y, z]);
-  const Z = 3.2, X0 = -.9, X1 = 1.5, SEAT = .45;
   // the bench sits on its own layer, laid over the grass so its legs and slats read clearly
-  const front = make(W, H);
-  { const ctx = front.getContext('2d');
-  for (const x of [X0 + .15, X1 - .15]) { for (const dz of [-.2, .2]) { const a = bench(x, 0, Z + dz), b = bench(x, SEAT, Z + dz); ctx.strokeStyle = '#3a3430'; ctx.lineWidth = 18; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); } const a = bench(x, SEAT + .02, Z + .22), b = bench(x, .95, Z + .32); ctx.lineWidth = 16; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); const ar0 = bench(x, .68, Z - .24), ar1 = bench(x, .7, Z + .3); ctx.lineWidth = 12; ctx.beginPath(); ctx.moveTo(...ar0); ctx.lineTo(...ar1); ctx.stroke(); ctx.lineWidth = 10; ctx.beginPath(); ctx.moveTo(...ar0); ctx.lineTo(...bench(x, SEAT, Z - .2)); ctx.stroke(); }
-  for (let s = 0; s < 3; s++) { const z = Z - .18 + s * .14; const a = bench(X0, SEAT, z), b = bench(X1, SEAT - .03 * (s === 2), z); ctx.strokeStyle = shade([120, 112, 102], s * 6 - 8); ctx.lineWidth = 13; ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); ctx.strokeStyle = 'rgba(255,230,200,.18)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(a[0], a[1] - 5); ctx.lineTo(b[0], b[1] - 5); ctx.stroke(); }
-  for (const [y, sag] of [[.72, .03], [.92, .1]]) { const a = bench(X0, y, Z + .28), m = bench((X0 + X1) / 2, y - sag * .3, Z + .29), b = bench(X1, y - sag, Z + .3); ctx.strokeStyle = '#7a7268'; ctx.lineWidth = 11; ctx.beginPath(); ctx.moveTo(...a); ctx.quadraticCurveTo(...m, ...b); ctx.stroke(); }
-  }
+  const Z = 3.2;
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xc0a8b8, 0x2a3428, 2.2));
+  const dawn = new THREE.DirectionalLight(0xffc8a0, 2.4); dawn.position.copy(V3([-12, 4, 40])); dawn.target.position.copy(V3([0, 0, Z]));
+  dawn.castShadow = true; dawn.shadow.mapSize.set(2048, 2048); dawn.shadow.radius = 4; dawn.shadow.bias = -.0005; Object.assign(dawn.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 20, far: 70 });
+  scene.add(dawn, dawn.target);
+  bench(scene, make, rnd);
+  const front = stage.render(make, scene, stage.camera(VIEW), { exposure: 1.25 });
+  stage.dispose(scene);
   paint.applyTexture(ctx, make, 6301, .34, 0, 0, W, H, true);
   // grass in clumps around the bench and along the front, drawn per frame for the wind
   const benchFoot = P([0, 0, Z + .25])[1];
