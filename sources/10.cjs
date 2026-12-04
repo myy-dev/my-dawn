@@ -13,38 +13,55 @@ const sky=createCanvas(W,horizon);const s=sky.getContext('2d');
 const soft=createCanvas(W/8,horizon/8);const sg=soft.getContext('2d');
 let seed=271828;function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
 const stars=Array.from({length:260},()=>({x:rnd()*W,y:rnd()*(horizon-70),r:.3+rnd()*1.3,a:.12+rnd()*.55,phase:rnd()*6.28}));
-const colors=['255,192,96','255,105,167','102,232,223','184,162,255','232,238,255'];
+const colors=['255,192,96','255,105,167','102,232,223','184,162,255','232,238,255','255,214,150'];
+const rgb=colors.map(c=>c.split(',').map(Number));
 const moon={x:1720,y:120};
 // peony: projected sphere. ring: tilted circle. willow: slow, long, drooping trails. strobe: sparks blink late in life.
+// pistil: a peony with a smaller sphere of a second colour inside. change: sparks turn from c to c2 mid-flight.
+// kamuro: dense pale-gold crown that sags slowly, with a little glitter along its trails.
+// palm: a few thick fronds that bend down. leaves: a handful of big embers that sway as they drift down.
+// dahlia: fewer, fatter stars than a peony. horsetail: a small burst that pours down like a waterfall.
+// saturn: a small sphere inside a flat, nearly level ring of a second colour.
 const shots=[
 {t:1.0,x:960,y:300,r:300,c:0,type:'peony'},
-{t:1.5,x:520,y:340,r:280,c:1,type:'ring',tilt:.45,rot:-.35},
-{t:2.6,x:1340,y:290,r:300,c:2,type:'peony'},
-{t:3.9,x:820,y:280,r:340,c:0,type:'willow'},
+{t:1.5,x:520,y:330,r:260,c:1,type:'dahlia'},
+{t:2.6,x:1340,y:290,r:300,c:2,c2:0,type:'pistil'},
+{t:3.9,x:820,y:280,r:340,c:5,type:'kamuro'},
+{t:4.7,x:1560,y:330,r:250,c:0,type:'palm'},
 {t:5.2,x:400,y:320,r:270,c:3,type:'strobe'},
-{t:6.1,x:1250,y:390,r:260,c:2,type:'ring',tilt:.6,rot:.4},
-{t:7.3,x:640,y:270,r:320,c:1,type:'peony'},
+{t:6.1,x:1250,y:270,r:190,c:5,type:'horsetail'},
+{t:7.3,x:640,y:270,r:320,c:2,c2:0,type:'change'},
 {t:8.1,x:1150,y:250,r:330,c:4,type:'strobe'},
+{t:8.6,x:300,y:250,r:200,c:0,type:'leaves'},
 // Finale: five shells inside one second, then the sky settles before the loop point.
 {t:9.3,x:960,y:320,r:370,c:0,type:'willow'},
-{t:9.55,x:500,y:330,r:300,c:2,type:'peony'},
-{t:9.75,x:1420,y:330,r:290,c:1,type:'peony'},
-{t:10.0,x:740,y:220,r:280,c:3,type:'ring',tilt:.5,rot:.2},
+{t:9.55,x:500,y:330,r:300,c:1,c2:3,type:'change'},
+{t:9.75,x:1420,y:330,r:290,c:1,c2:4,type:'pistil'},
+{t:10.0,x:740,y:230,r:300,c:3,c2:4,type:'saturn',tilt:.22,rot:0},
 {t:10.15,x:1200,y:400,r:260,c:4,type:'strobe'}];
 for(const b of shots){
-const ring=b.type==='ring', willow=b.type==='willow', n=ring?170:willow?230:270;
-b.k=willow?.8:1.1;
+const ty=b.type, willow=ty==='willow', kamuro=ty==='kamuro', palm=ty==='palm', leaves=ty==='leaves', dahlia=ty==='dahlia', horse=ty==='horsetail', saturn=ty==='saturn';
+const n=ty==='ring'?170:willow?230:kamuro?210:palm?9:leaves?22:dahlia?80:horse?130:saturn?280:270;
+b.k=willow?.8:kamuro?.7:palm?.9:horse?1.6:1.1;
 // Front/back sparks of a sphere project toward the center, so a peony fills in instead of reading as a hoop.
 b.p=Array.from({length:n},(_,i)=>{
-const angle=i/n*Math.PI*2+rnd()*.06, depth=rnd()*2-1, ember=!ring&&i%4===0;
+// Saturn: the first 130 sparks make the ring, the rest a smaller sphere.
+const band=saturn&&i<130, ring=ty==='ring'||band;
+const angle=(band?i/130:i/n)*Math.PI*2+rnd()*.06, depth=rnd()*2-1, ember=!ring&&!palm&&!leaves&&!dahlia&&!horse&&!saturn&&i%4===0, inner=ty==='pistil'&&i%4===1;
 let ux=Math.cos(angle),uy=Math.sin(angle),v;
 if(ring){v=.95+rnd()*.1;uy*=b.tilt;const cr=Math.cos(b.rot),sr=Math.sin(b.rot);[ux,uy]=[ux*cr-uy*sr,ux*sr+uy*cr];}
+else if(palm)v=.88+rnd()*.14;
+else if(leaves)v=.45+rnd()*.55;
+else if(horse){v=.35+rnd()*.35;uy=uy*.6-.35;}
 else v=ember?.025+rnd()*.38:Math.sqrt(1-depth*depth)*(.72+rnd()*.35);
-return {ux:ux*v,uy:uy*v,
-life:willow?3.2+rnd()*1.3:ember?2.1+rnd()*1.4:1.8+rnd()*1.5,phase:rnd()*7,
-thick:willow?.5+rnd()*.9:ember?.65+rnd()*.8:.65+rnd()*1.6,
-gravity:willow?40+rnd()*12:ember?10+rnd()*10:22+rnd()*14,
-tail:willow?.35+rnd()*.25:.12+rnd()*.15};});
+if(inner)v*=.45;
+if(saturn&&!band)v*=.5;
+return {ux:ux*v,uy:horse?uy*.5:uy*v,inner:inner||band,band,
+life:willow?3.2+rnd()*1.3:dahlia?1.9+rnd()*.8:horse?2.6+rnd()*.8:kamuro?3.3+rnd()*1.1:palm?2.6+rnd()*.7:leaves?3.4+rnd()*1.2:ember?2.1+rnd()*1.4:1.8+rnd()*1.5,phase:rnd()*7,
+thick:willow?.5+rnd()*.9:dahlia?2.2+rnd()*1.1:horse?.7+rnd()*.7:kamuro?.45+rnd()*.6:palm?2.4+rnd()*1.1:leaves?2.2+rnd()*.8:ember?.65+rnd()*.8:.65+rnd()*1.6,
+gravity:willow?40+rnd()*12:dahlia?16+rnd()*8:horse?70+rnd()*20:kamuro?30+rnd()*10:palm?34+rnd()*8:leaves?5+rnd()*5:ember?10+rnd()*10:22+rnd()*14,
+tail:willow||kamuro?.35+rnd()*.25:horse?.45+rnd()*.25:dahlia?.1+rnd()*.06:palm?.5+rnd()*.2:leaves?.14+rnd()*.06:.12+rnd()*.15,
+sway:leaves?14+rnd()*12:0};});
 b.end=Math.max(...b.p.map(q=>q.life));}
 const lights=Array.from({length:46},()=>({x:rnd()*W,y:horizon-3-rnd()*6,a:.25+rnd()*.5,warm:rnd()<.75,phase:rnd()*6.28}));
 const hill=x=>horizon-30+Math.sin(x*.0042+1.3)*16+Math.sin(x*.011)*8, shore=x=>horizon-16+Math.sin(x*.019)*4+Math.sin(x*.043)*3;
@@ -68,23 +85,37 @@ const [x,y]=pos(u),[px,py]=pos(Math.max(0,u-.06));line(s,x,y,px,py,'255,240,215'
 glow(s,b.x,b.y,b.r*1.3,c,.05*Math.exp(-age*1.3)*A);glow(s,b.x+age*18,b.y-12,100+age*60,c,.015*Math.exp(-age*.7)*A);
 if(age<.25)glow(s,b.x,b.y,b.r*.3,c,.5*Math.pow(1-age/.25,2)*A);
 glow(s,b.x+age*8,b.y+age*age*14,38+age*14,c,.12*Math.exp(-age*2.5)*A);
-const strobe=b.type==='strobe', willow=b.type==='willow';
+const ty=b.type, strobe=ty==='strobe', kamuro=ty==='kamuro', palm=ty==='palm', leaves=ty==='leaves', change=ty==='change';
+const bend=ty==='willow'||kamuro||palm||ty==='horsetail';
+// Spark position at a given age: spread, wind, gravity, and for leaves a slow side-to-side sway.
+const at=(q,tt)=>{const e=(1-Math.exp(-tt*b.k))*b.r;let x=b.x+q.ux*e+tt*8;const y=b.y+q.uy*e+tt*tt*q.gravity;
+if(leaves)x+=Math.sin(tt*2.2+q.phase)*q.sway*Math.min(1,tt);return [x,y];};
 for(const q of b.p){if(age>q.life)continue;const life=Math.max(0,1-age/q.life);
-const ex=(1-Math.exp(-age*b.k))*b.r, tail=willow?q.tail+age*.09:(q.tail+Math.min(age,1)*.09)*(.35+.65*life), old=Math.max(0,age-tail), prev=(1-Math.exp(-old*b.k))*b.r;
-let x=b.x+q.ux*ex+age*8,y=b.y+q.uy*ex+age*age*q.gravity;
-let px=b.x+q.ux*prev+old*8,py=b.y+q.uy*prev+old*old*q.gravity;
-let a=(willow?.8*Math.pow(life,.45):Math.pow(life,.7)*(.65+.35*Math.sin(age*18+q.phase)**2))*A;
+let col=q.inner?colors[b.c2]:c;
+if(change){// Each spark turns colour around 0.9 s, a little before or after its neighbours.
+const f=Math.min(1,Math.max(0,(age-.75-q.phase*.05)/.5)),m=f*f*(3-2*f),c0=rgb[b.c],c1=rgb[b.c2];
+col=c0.map((v,j)=>Math.round(v+(c1[j]-v)*m)).join(',');}
+const tail=bend?q.tail+age*.09:(q.tail+Math.min(age,1)*.09)*(.35+.65*life), old=Math.max(0,age-tail);
+const [x,y]=at(q,age),[px,py]=at(q,old);
+let a=(bend?.8*Math.pow(life,.45):leaves?Math.pow(life,.5)*(.85+.15*Math.sin(age*3+q.phase)):Math.pow(life,.7)*(.65+.35*Math.sin(age*18+q.phase)**2))*A;
 const lit=strobe&&age>.7&&Math.sin(age*31+q.phase*9)>.35;
 if(strobe&&age>.7&&!lit)a*=.08;
-if(!willow&&!strobe&&age>1.3)a*=.45+.55*Math.sin(age*23+q.phase*5)**2;
+// The ring and the horsetail pack many sparks into a small area, so each spark is dimmer.
+if(q.band)a*=.5*Math.min(1,age/.5);if(ty==='horsetail')a*=.6;
+if(!bend&&!strobe&&!leaves&&age>1.3)a*=.45+.55*Math.sin(age*23+q.phase*5)**2;
 // Soft halo ramps in over 0.4 s so a fresh shell doesn't open as a white blob.
-line(s,x,y,px,py,c,a*.13*Math.min(1,age/.4),q.thick*6);
-if(willow){// Willow trails pass through their midpoint so they bend with gravity.
-const mid=(age+old)/2, me=(1-Math.exp(-mid*b.k))*b.r, mx=b.x+q.ux*me+mid*8, my=b.y+q.uy*me+mid*mid*q.gravity;
-line(s,mx,my,px,py,c,a*.6,q.thick);line(s,x,y,mx,my,c,a,q.thick);}
-else line(s,x,y,px,py,c,a,q.thick);if(age<.65){s.fillStyle=`rgba(255,249,222,${a*.5})`;s.fillRect(x,y,1.8,1.8);}
+line(s,x,y,px,py,col,a*(palm?.08:q.band?.03:.13)*Math.min(1,age/.4),q.thick*(palm?4:6));
+if(bend){// Bending trails pass through their midpoint so they curve with gravity.
+const [mx,my]=at(q,(age+old)/2);
+line(s,mx,my,px,py,col,a*.6,q.thick);line(s,x,y,mx,my,col,a,q.thick);
+if(palm)line(s,x,y,mx,my,'255,240,210',a*.35,q.thick*.35);}
+else line(s,x,y,px,py,col,a,q.thick);if(age<.65){s.fillStyle=`rgba(255,249,222,${a*.5})`;s.fillRect(x,y,1.8,1.8);}
 if(lit){s.fillStyle=`rgba(255,250,235,${a})`;s.fillRect(x-1.3,y-1.3,2.6,2.6);}
-if(willow&&age>.8&&q.phase>4){line(s,x-2,y+9,x,y,c,a*.3,.6);}
+if(ty==='willow'&&age>.8&&q.phase>4){line(s,x-2,y+9,x,y,col,a*.3,.6);}
+// Kamuro glitter: two soft specks per trail on half the sparks, shimmering slowly.
+if(kamuro&&age>.5&&q.phase>3.5){for(const f of [.35,.7]){const [gx,gy]=at(q,age-tail*f);
+s.fillStyle=`rgba(255,236,190,${a*.55*(.55+.45*Math.sin(age*7+q.phase*11+f*9))})`;s.fillRect(gx-.7,gy+f*4,1.4,1.4);}}
+if(leaves)glow(s,x,y,13,col,a*.55);
 }
 }
 s.globalCompositeOperation='source-over';
