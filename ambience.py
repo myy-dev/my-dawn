@@ -169,7 +169,7 @@ def render(kind, seconds):
     return synthesize(kind, seconds), RATE
 
 
-def finish(stereo, kind, rate, level=None):
+def finish(stereo, kind, rate, level=None, taper=True):
     """Level, soft-clip and taper a mix so every scene sits at the same quiet loudness.
 
     level, when given, is (rms, dBFS): set the gain so a reference with that rms lands at that level,
@@ -183,6 +183,8 @@ def finish(stereo, kind, rate, level=None):
         rms, target_dbfs = level
     target = 10 ** (target_dbfs / 20)
     stereo = 0.19 * np.tanh(stereo * (target / rms / 0.19))
+    if not taper:
+        return stereo
     # Taper the waveform at the browser audio loop boundary.
     edge = round(0.004 * rate)
     ramp = np.sin(np.linspace(0, np.pi / 2, edge)) ** 2
@@ -255,12 +257,16 @@ def fireworks_show(seconds):
             tick_length = round(0.004 * rate)
             fade = np.linspace(1, 0, tick_length)
             for _ in range(clicks):
-                at = burst + delay + start + length * rng.random() ** 0.8
-                add(at, 0.35 * rng.uniform(0.05, 0.16) * rng.uniform(-1, 1, tick_length) * fade, pan)
+                # Most clicks come early and they fade, the way the sparks thin out on screen.
+                into = rng.random() ** 1.8
+                at = burst + delay + start + length * into
+                add(at, 0.35 * (1 - 0.8 * into) * rng.uniform(0.05, 0.16) * rng.uniform(-1, 1, tick_length) * fade, pan)
     # Level by the surf alone, not the whole show: the show has long quiet stretches, so levelling by its
     # overall rms would lift the surf and squash the bursts. -42 dBFS matches the surf under the old 24 s loop.
     surf = loop - loop.mean(axis=0)
-    return finish(stereo, "fireworks", rate, (np.sqrt((surf * surf).mean()), -42))
+    # No taper at the ends: the surf is already seamless (24 s × 75) and the show ends in quiet sky, and
+    # a fade would dip the sound at every join when the half hour is repeated.
+    return finish(stereo, "fireworks", rate, (np.sqrt((surf * surf).mean()), -42), taper=False)
 
 
 if __name__ == "__main__":

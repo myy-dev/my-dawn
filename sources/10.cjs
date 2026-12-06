@@ -25,29 +25,35 @@ function makeShow() {
   const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const total = KINDS.reduce((sum, k) => sum + k[1], 0);
   const shells = [];
+  const pick = () => { let roll = rnd() * total; for (const k of KINDS) if ((roll -= k[1]) < 0) return k; return KINDS[0]; };
   const shell = (t, finale) => {
-    let roll = rnd() * total, kind = KINDS[0];
-    for (const k of KINDS) { if ((roll -= k[1]) < 0) { kind = k; break; } }
-    const type = kind[0];
-    // Keep clear of the last two shells so bursts spread across the sky.
+    // Draw again once if it repeats the last shell's type, so the same kind rarely comes twice running.
+    let kind = pick();
+    if (shells.length && kind[0] === shells.at(-1).type) kind = pick();
+    const type = kind[0], r = Math.round(kind[2] + rnd() * (kind[3] - kind[2]));
+    // Keep the whole burst (radius, plus wind drift) inside the frame, and clear of the last two shells
+    // so bursts spread across the sky.
+    const margin = r * 1.05 + 50;
     let x = 0;
-    for (let tries = 0; tries < 6; tries++) {
-      x = 260 + rnd() * 1400;
+    for (let tries = 0; tries < 12; tries++) {
+      x = margin + rnd() * (W - 2 * margin);
       if (shells.slice(-2).every(b => Math.abs(b.x - x) > 280)) break;
     }
     const gold = type === 'kamuro' || type === 'horsetail';
     const c = gold ? (rnd() < .7 ? 5 : 0) : Math.floor(rnd() * 5);
     const c2 = (c + 1 + Math.floor(rnd() * 4)) % 5;
-    shells.push({ t: +t.toFixed(3), x: Math.round(x), y: Math.round(230 + rnd() * 170), r: Math.round(kind[2] + rnd() * (kind[3] - kind[2])),
+    shells.push({ t: +t.toFixed(3), x: Math.round(x), y: Math.round(230 + rnd() * 170), r,
       c, c2, type, tilt: .18 + rnd() * .08, rot: (rnd() - .5) * .1, finale: !!finale });
   };
-  let t = 6;
+  let t = 6, lastFinale = 0;
   while (t < loopSeconds - 40) {
     // A busy stretch: one shell every 0.7 to 6 s for 40 to 150 s.
     const end = Math.min(t + 40 + rnd() * 110, loopSeconds - 30), pace = 1.4 + rnd() * 2.6;
     while (t < end) { shell(t); t += pace * (.5 + rnd()); }
-    // Sometimes it closes with a finale: four to six shells inside about 1.5 s.
-    if (rnd() < .45) {
+    // Sometimes it closes with a finale: four to six shells inside about 1.5 s. The longer since the last
+    // one, the likelier, so finales spread over the whole half hour.
+    if (rnd() < (t - lastFinale > 300 ? .9 : .3)) {
+      lastFinale = t;
       const count = 4 + Math.floor(rnd() * 3);
       for (let i = 0; i < count; i++) { shell(t, true); t += .18 + rnd() * .15; }
     }
@@ -133,6 +139,8 @@ const f=Math.min(1,Math.max(0,(age-.75-q.phase*.05)/.5)),m=f*f*(3-2*f),c0=rgb[b.
 col=c0.map((v,j)=>Math.round(v+(c1[j]-v)*m)).join(',');}
 const tail=bend?q.tail+age*.09:(q.tail+Math.min(age,1)*.09)*(.35+.65*life), old=Math.max(0,age-tail);
 const [x,y]=at(q,age),[px,py]=at(q,old);
+// Once a whole trail has dropped below the horizon it is off the sky canvas (and behind the shore): skip it.
+if(py>horizon&&y>horizon)continue;
 let a=(bend?.8*Math.pow(life,.45):leaves?Math.pow(life,.5)*(.85+.15*Math.sin(age*3+q.phase)):Math.pow(life,.7)*(.65+.35*Math.sin(age*18+q.phase)**2));
 const lit=strobe&&age>.7&&Math.sin(age*31+q.phase*9)>.35;
 if(strobe&&age>.7&&!lit)a*=.08;
