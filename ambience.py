@@ -260,9 +260,9 @@ def fireworks_show(seconds):
             fall = np.arange(round(3.2 * rate)) / rate
             swell = (1 - np.exp(-fall * 4)) * np.clip(1 - fall / 3.2, 0, 1) ** 1.5
             add(burst + 0.2, 0.5 * size * swell * voice(hush, burst + 0.2, 3.2), pan)
-        # Strobes crackle, mostly early and fading as their blinking sparks thin out. Willow and kamuro
-        # trails fall evenly for about four seconds, so their sizzle is spread evenly and fades gently.
-        crackle = {"strobe": (0.7, 1.6, 260, 1.8, 0.8), "willow": (1.0, 3.0, 85, 1.0, 0.5),
+        # Strobes crackle from 0.7 s to about 3 s, fading out as their blinking sparks thin out. Willow and
+        # kamuro trails fall evenly for about four seconds, so their sizzle is spread evenly and fades gently.
+        crackle = {"strobe": (0.7, 2.3, 260, 1.0, 1.0), "willow": (1.0, 3.0, 85, 1.0, 0.5),
                    "kamuro": (1.0, 3.0, 85, 1.0, 0.5)}.get(kind)
         if crackle:
             start, length, clicks, bunch, decay = crackle
@@ -273,8 +273,8 @@ def fireworks_show(seconds):
                 add(burst + start + length * into, 0.35 * (1 - decay * into) * rng.uniform(0.05, 0.16)
                     * rng.uniform(-1, 1, tick_length) * fade, pan)
     # Level by the surf alone, not the whole show: the show has long quiet stretches, so levelling by its
-    # overall rms would lift the surf and squash the bursts. -42 dBFS sets the surf as quiet as the other
-    # scenes' beds.
+    # overall rms would lift the surf and squash the bursts. -42 dBFS keeps the surf low for sleep, so
+    # this scene sits some 4-9 dB below the other scenes on purpose.
     surf = loop - loop.mean(axis=0)
     # No taper at the ends: the surf is already seamless (24 s × 75) and the show ends in quiet sky, and
     # a fade would dip the sound at every join when the half hour is repeated.

@@ -117,3 +117,11 @@ test('fireworks sound was built from the current schedule', () => {
     '-of', 'csv=p=0', path.join(audio, 'fireworks.m4a')], { encoding: 'utf8' });
   if (probe.status === 0) assert.ok(Math.abs(Number(probe.stdout) - 1800) < .01, `m4a lasts ${probe.stdout}`);
 });
+
+// Palms have only nine fronds; each shell turns them by its own angle so they don't all look alike.
+test('fireworks palms are not all turned the same way', () => {
+  const { show, sparksOf } = scene('10');
+  const turns = show.map((b, i) => i).filter(i => show[i].type === 'palm')
+    .map(i => { const q = sparksOf(i).p[0]; return Math.round(Math.atan2(q.uy, q.ux) * 180 / Math.PI / 10); });
+  assert.ok(new Set(turns).size > 10, `first fronds point ${new Set(turns).size} ways`);
+});

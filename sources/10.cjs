@@ -70,11 +70,13 @@ const b=show[i];let seed=(i*2654435761+97)>>>0;const rnd=()=>{seed=(Math.imul(se
 const ty=b.type, willow=ty==='willow', kamuro=ty==='kamuro', palm=ty==='palm', leaves=ty==='leaves', dahlia=ty==='dahlia', horse=ty==='horsetail', saturn=ty==='saturn';
 const n=willow?230:kamuro?210:palm?9:leaves?22:dahlia?80:horse?130:saturn?280:270;
 const k=willow?.8:kamuro?.7:palm?.9:horse?1.6:1.1;
+// Palms and leaves have few stars; turn each shell by its own angle so they don't all look alike.
+const spin=palm||leaves?rnd()*Math.PI*2:0;
 // Front/back sparks of a sphere project toward the center, so a peony fills in instead of reading as a hoop.
 const p=Array.from({length:n},(_,i)=>{
 // Saturn: the first 130 sparks make the ring, the rest a smaller sphere.
 const band=saturn&&i<130;
-const angle=(band?i/130:saturn?(i-130)/(n-130):i/n)*Math.PI*2+rnd()*.06, depth=rnd()*2-1, ember=!palm&&!leaves&&!dahlia&&!horse&&!saturn&&i%4===0, inner=ty==='pistil'&&i%4===1;
+const angle=(band?i/130:saturn?(i-130)/(n-130):i/n)*Math.PI*2+spin+rnd()*.06, depth=rnd()*2-1, ember=!palm&&!leaves&&!dahlia&&!horse&&!saturn&&i%4===0, inner=ty==='pistil'&&i%4===1;
 let ux=Math.cos(angle),uy=Math.sin(angle),v;
 if(band){v=.95+rnd()*.1;uy*=b.tilt;const cr=Math.cos(b.rot),sr=Math.sin(b.rot);[ux,uy]=[ux*cr-uy*sr,ux*sr+uy*cr];}
 else if(palm)v=.88+rnd()*.14;
@@ -136,7 +138,7 @@ const at=(q,tt)=>{const e=(1-Math.exp(-tt*k))*b.r;let x=b.x+q.ux*e+tt*8;const y=
 if(leaves)x+=Math.sin(tt*2.2+q.phase)*q.sway*Math.min(1,tt);return [x,y];};
 for(const q of p){if(age>q.life)continue;const life=Math.max(0,1-age/q.life);
 let col=q.inner?colors[b.c2]:c;
-if(change){// Each spark turns colour around 0.9 s, a little before or after its neighbours.
+if(change){// Each spark turns colour between about 1.0 and 1.35 s, a little before or after its neighbours.
 const f=Math.min(1,Math.max(0,(age-.75-q.phase*.05)/.5)),m=f*f*(3-2*f),c0=rgb[b.c],c1=rgb[b.c2];
 col=c0.map((v,j)=>Math.round(v+(c1[j]-v)*m)).join(',');}
 const tail=bend?q.tail+age*.09:(q.tail+Math.min(age,1)*.09)*(.35+.65*life), old=Math.max(0,age-tail);
