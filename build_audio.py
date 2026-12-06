@@ -46,3 +46,11 @@ if __name__ == "__main__":
             subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(wav), "-c:a", "aac", "-b:a", "96k",
                             str(destination / f"{label}.m4a")], check=True)
         (destination / f"{label}.wav").unlink(missing_ok=True)
+        if label == "fireworks":
+            # Fingerprint of the schedule the sound follows; tests/scenes.test.cjs checks it still matches.
+            digest = subprocess.run(
+                ["node", "-e", "const m = require(process.argv[1]); process.stdout.write(require('crypto')"
+                 ".createHash('sha256').update(JSON.stringify({show: m.show, launchSeconds: m.launchSeconds}))"
+                 ".digest('hex'))", str(ROOT / "sources" / "10.cjs")],
+                check=True, capture_output=True, text=True).stdout
+            (destination / "fireworks.show.sha256").write_text(digest + "\n")

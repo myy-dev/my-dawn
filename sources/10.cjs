@@ -64,22 +64,8 @@ function makeShow() {
 }
 const show = makeShow();
 
-function createScene(createCanvas) {
-const sky=createCanvas(W,horizon);const s=sky.getContext('2d');
-// A 1/8-size copy of the sky; scaling it back up blurs it for the soft light on the water.
-const soft=createCanvas(W/8,horizon/8);const sg=soft.getContext('2d');
-let seed=271828;function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
-const stars=Array.from({length:260},()=>({x:rnd()*W,y:rnd()*(horizon-70),r:.3+rnd()*1.3,a:.12+rnd()*.55,phase:rnd()*6.28}));
-const colors=['255,192,96','255,105,167','102,232,223','184,162,255','232,238,255','255,214,150'];
-const rgb=colors.map(c=>c.split(',').map(Number));
-const moon={x:1720,y:120};
-// Which shells are on screen during each whole second, so a frame only looks at a handful.
-const buckets=Array.from({length:loopSeconds},()=>[]);
-show.forEach((b,i)=>{for(let k=Math.max(0,Math.floor(b.t-LAUNCH));k<=Math.min(loopSeconds-1,Math.floor(b.t+LINGER));k++)buckets[k].push(i);});
-// Sparks are built when a shell first appears, from a seed of its own, and dropped once it is gone.
-const cache=new Map();
-function sparks(i){
-if(cache.has(i))return cache.get(i);
+// Sparks of shell i, from a seed of its own, so any shell can be rebuilt the same at any time.
+function sparksOf(i){
 const b=show[i];let seed=(i*2654435761+97)>>>0;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 const ty=b.type, willow=ty==='willow', kamuro=ty==='kamuro', palm=ty==='palm', leaves=ty==='leaves', dahlia=ty==='dahlia', horse=ty==='horsetail', saturn=ty==='saturn';
 const n=willow?230:kamuro?210:palm?9:leaves?22:dahlia?80:horse?130:saturn?280:270;
@@ -88,7 +74,7 @@ const k=willow?.8:kamuro?.7:palm?.9:horse?1.6:1.1;
 const p=Array.from({length:n},(_,i)=>{
 // Saturn: the first 130 sparks make the ring, the rest a smaller sphere.
 const band=saturn&&i<130;
-const angle=(band?i/130:i/n)*Math.PI*2+rnd()*.06, depth=rnd()*2-1, ember=!palm&&!leaves&&!dahlia&&!horse&&!saturn&&i%4===0, inner=ty==='pistil'&&i%4===1;
+const angle=(band?i/130:saturn?(i-130)/(n-130):i/n)*Math.PI*2+rnd()*.06, depth=rnd()*2-1, ember=!palm&&!leaves&&!dahlia&&!horse&&!saturn&&i%4===0, inner=ty==='pistil'&&i%4===1;
 let ux=Math.cos(angle),uy=Math.sin(angle),v;
 if(band){v=.95+rnd()*.1;uy*=b.tilt;const cr=Math.cos(b.rot),sr=Math.sin(b.rot);[ux,uy]=[ux*cr-uy*sr,ux*sr+uy*cr];}
 else if(palm)v=.88+rnd()*.14;
@@ -103,7 +89,23 @@ thick:willow?.5+rnd()*.9:dahlia?2.2+rnd()*1.1:horse?.7+rnd()*.7:kamuro?.45+rnd()
 gravity:willow?40+rnd()*12:dahlia?16+rnd()*8:horse?70+rnd()*20:kamuro?30+rnd()*10:palm?34+rnd()*8:leaves?5+rnd()*5:ember?10+rnd()*10:22+rnd()*14,
 tail:willow||kamuro?.35+rnd()*.25:horse?.45+rnd()*.25:dahlia?.1+rnd()*.06:palm?.5+rnd()*.2:leaves?.14+rnd()*.06:.12+rnd()*.15,
 sway:leaves?14+rnd()*12:0};});
-const sp={k,p};cache.set(i,sp);return sp;}
+return {k,p};}
+
+function createScene(createCanvas) {
+const sky=createCanvas(W,horizon);const s=sky.getContext('2d');
+// A 1/8-size copy of the sky; scaling it back up blurs it for the soft light on the water.
+const soft=createCanvas(W/8,horizon/8);const sg=soft.getContext('2d');
+let seed=271828;function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+const stars=Array.from({length:260},()=>({x:rnd()*W,y:rnd()*(horizon-70),r:.3+rnd()*1.3,a:.12+rnd()*.55,phase:rnd()*6.28}));
+const colors=['255,192,96','255,105,167','102,232,223','184,162,255','232,238,255','255,214,150'];
+const rgb=colors.map(c=>c.split(',').map(Number));
+const moon={x:1720,y:120};
+// Which shells are on screen during each whole second, so a frame only looks at a handful.
+const buckets=Array.from({length:loopSeconds},()=>[]);
+show.forEach((b,i)=>{for(let k=Math.max(0,Math.floor(b.t-LAUNCH));k<=Math.min(loopSeconds-1,Math.floor(b.t+LINGER));k++)buckets[k].push(i);});
+// Sparks are built when a shell first appears, from a seed of its own, and dropped once it is gone.
+const cache=new Map();
+function sparks(i){if(!cache.has(i))cache.set(i,sparksOf(i));return cache.get(i);}
 const lights=Array.from({length:46},()=>({x:rnd()*W,y:horizon-3-rnd()*6,a:.25+rnd()*.5,warm:rnd()<.75,phase:rnd()*6.28}));
 const hill=x=>horizon-30+Math.sin(x*.0042+1.3)*16+Math.sin(x*.011)*8, shore=x=>horizon-16+Math.sin(x*.019)*4+Math.sin(x*.043)*3;
 function line(g,x,y,px,py,color,alpha,width){g.strokeStyle=`rgba(${color},${Math.max(0,alpha)})`;g.lineWidth=width;g.beginPath();g.moveTo(px,py);g.lineTo(x,y);g.stroke();}
@@ -191,6 +193,7 @@ module.exports = {
   // The poster catches the first finale just as its shells open.
   posterPhase: (show.find(b => b.finale).t + 1.1) / loopSeconds,
   show,
+  sparksOf,
   // ambience.py times the launch hiss to this climb.
   launchSeconds: LAUNCH,
   createScene,

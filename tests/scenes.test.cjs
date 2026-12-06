@@ -10,7 +10,7 @@ const { createCanvas, frame, build, difference } = require('./mockcanvas.cjs');
 
 const scene = id => require(path.join(__dirname, '..', 'sources', id + '.cjs'));
 
-for (const id of ['05', '09', '16', '17', '19', '74', '81', '23', '61', '82']) {
+for (const id of ['05', '09', '10', '16', '17', '19', '74', '81', '23', '61', '82']) {
   test(`scene ${id} loops seamlessly`, () => {
     const paint = scene(id).createScene(createCanvas);
     const d = difference(frame(paint, 0), frame(paint, 1 - 1e-7));
@@ -82,4 +82,38 @@ test('fireworks show fits its 30-minute loop', () => {
   assert.ok(show[0].t - 0.95 > 0);
   assert.ok(show.at(-1).t + 8 < 1800);
   assert.ok(new Set(show.map(b => b.type)).size >= 10);
+});
+
+// Fireworks sparks are built and dropped as shells come and go; a used instance must still draw the same.
+test('scene 10 draws the same after other moments as a fresh instance', () => {
+  const used = scene('10').createScene(createCanvas);
+  for (const p of [.05, .5, .9, .36]) frame(used, p);
+  assert.strictEqual(difference(frame(used, .37), frame(scene('10').createScene(createCanvas), .37)), 0);
+});
+
+// A saturn is a small sphere inside its ring, so its inner sparks fly up and down alike.
+test('fireworks saturn shells have a full inner sphere', () => {
+  const { show, sparksOf } = scene('10');
+  const saturns = show.map((b, i) => i).filter(i => show[i].type === 'saturn');
+  assert.ok(saturns.length > 0);
+  for (const i of saturns) {
+    const core = sparksOf(i).p.filter(q => !q.band);
+    const up = core.filter(q => q.uy < 0).length / core.length;
+    assert.ok(up > .35 && up < .65, `shell ${i}: ${Math.round(up * 100)}% of the inner sparks go up`);
+  }
+});
+
+// The sound is built from the schedule; if the schedule changes, build_audio.py must be run again.
+test('fireworks sound was built from the current schedule', () => {
+  const { show, launchSeconds } = scene('10');
+  const crypto = require('node:crypto');
+  const fs = require('node:fs');
+  const audio = path.join(__dirname, '..', 'assets', 'audio');
+  const digest = crypto.createHash('sha256').update(JSON.stringify({ show, launchSeconds })).digest('hex');
+  assert.strictEqual(fs.readFileSync(path.join(audio, 'fireworks.show.sha256'), 'utf8').trim(), digest,
+    'schedule changed since the sound was built: run build_audio.py');
+  // Its length must match the 30-minute loop (checked when ffprobe is installed).
+  const probe = require('node:child_process').spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration',
+    '-of', 'csv=p=0', path.join(audio, 'fireworks.m4a')], { encoding: 'utf8' });
+  if (probe.status === 0) assert.ok(Math.abs(Number(probe.stdout) - 1800) < .01, `m4a lasts ${probe.stdout}`);
 });
