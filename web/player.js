@@ -61,6 +61,7 @@ let elapsed = 0;
 let anchorSeconds = 0;
 let anchorTime = 0;
 let lastFrame = -Infinity;
+let lastSync = -Infinity;
 let nextFrame = 0;
 let endTimer;
 let playing = false;
@@ -108,6 +109,26 @@ function makeCanvas(width, height) {
 function soundPosition() {
   if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
   audio.currentTime = (elapsed + (current.soundOffsetSeconds ?? 0)) % audio.duration;
+}
+
+// The picture keeps its own clock, but a long sound can take a moment to seek and start, and then it
+// trails the picture. While the sound is playing, move the picture's clock onto the sound's (a jump of
+// under a second, once) so a 30-minute show's booms stay on their flashes. A stalled sound is restarted.
+function followSound(position, now) {
+  if (now - lastSync < 500) return;
+  lastSync = now;
+  if (audioScene !== current.id || audio.seeking || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+  if (audio.paused) {
+    if (audio.readyState >= 2) audio.play().catch(() => {});
+    return;
+  }
+  if (audio.readyState < 3) return;
+  const length = audio.duration;
+  let drift = (((audio.currentTime - position - (current.soundOffsetSeconds ?? 0)) % length) + length) % length;
+  if (drift > length / 2) drift -= length;
+  if (Math.abs(drift) < 0.08) return;
+  anchorSeconds = Math.max(0, position + drift);
+  anchorTime = now;
 }
 
 function showWarning(message) {
@@ -166,6 +187,7 @@ function step(now) {
     return;
   }
 
+  followSound(positionNow, now);
   if (now - lastFrame >= drawIntervalMs - 0.5) {
     lastFrame = now;
     elapsed = positionNow;

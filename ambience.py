@@ -169,13 +169,18 @@ def render(kind, seconds):
     return synthesize(kind, seconds), RATE
 
 
-def finish(stereo, kind, rate):
-    """Level, soft-clip and taper a mix so every scene sits at the same quiet loudness."""
+def finish(stereo, kind, rate, level=None):
+    """Level, soft-clip and taper a mix so every scene sits at the same quiet loudness.
+
+    level, when given, is (rms, dBFS): set the gain so a reference with that rms lands at that level,
+    instead of levelling the whole mix by its own rms."""
     stereo -= stereo.mean(axis=0)
     rms = np.sqrt((stereo * stereo).mean())
     muted = {"snow", "wind", "lake", "record", "mechanism", "cascade", "laundry",
              "leaves", "grass", "gust", "sand"}
     target_dbfs = -34 if kind in {"drips", "room-wind"} else (-32 if kind in muted else -29)
+    if level:
+        rms, target_dbfs = level
     target = 10 ** (target_dbfs / 20)
     stereo = 0.19 * np.tanh(stereo * (target / rms / 0.19))
     # Taper the waveform at the browser audio loop boundary.
@@ -227,13 +232,15 @@ def fireworks_show(seconds):
         index = (round(start * rate) + np.arange(round(length * rate))) % span
         return source[index]
 
-    delay = 0.25  # sound reaches the shore a quarter second after the flash
+    # Sound is kept in sync with the picture: no distance delay, and the launch hiss spans the whole
+    # 0.95 s climb that sources/10.cjs draws (LAUNCH there).
+    delay, climb = 0.0, 0.95
     for shell in schedule:
         burst, size = shell["t"], shell["r"] / 300
         pan = (shell["x"] - 960) / 960 * 0.4
-        # Launch: an airy rising hiss in the 0.9 s before the burst.
-        rise = np.sin(np.pi * np.arange(round(0.9 * rate)) / (0.9 * rate)) ** 2
-        add(burst - 0.9, 0.10 * rise * voice(hiss, burst - 0.9, 0.9), pan)
+        # Launch: an airy rising hiss while the shell climbs.
+        rise = np.sin(np.pi * np.arange(round(climb * rate)) / (climb * rate)) ** 2
+        add(burst - climb, 0.10 * rise * voice(hiss, burst - climb, climb), pan)
         # Burst: a low thump, sized by the shell, and a softer echo off the far shore.
         age = np.arange(round(2.2 * rate)) / rate
         envelope = (1 - np.exp(-age * 300)) * np.exp(-age * 2.6)
@@ -250,7 +257,10 @@ def fireworks_show(seconds):
             for _ in range(clicks):
                 at = burst + delay + start + length * rng.random() ** 0.8
                 add(at, 0.35 * rng.uniform(0.05, 0.16) * rng.uniform(-1, 1, tick_length) * fade, pan)
-    return finish(stereo, "fireworks", rate)
+    # Level by the surf alone, not the whole show: the show has long quiet stretches, so levelling by its
+    # overall rms would lift the surf and squash the bursts. -42 dBFS matches the surf under the old 24 s loop.
+    surf = loop - loop.mean(axis=0)
+    return finish(stereo, "fireworks", rate, (np.sqrt((surf * surf).mean()), -42))
 
 
 if __name__ == "__main__":
