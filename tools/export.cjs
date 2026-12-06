@@ -25,6 +25,7 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
 const WIDTH = 1920, HEIGHT = 1080, FRAME_BYTES = WIDTH * HEIGHT * 4;
 const FADE_SECONDS = 2;  // the sound fades out over the last seconds of the long video
 
+const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow', 'placebo'];
 function options(argv) {
   const named = { hours: 8, extra: 0, fps: 30, jobs: 3, crf: 18, preset: 'medium', frames: null };
   const whole = new Set(['fps', 'jobs', 'frames']), maybeZero = new Set(['hours', 'extra', 'crf']);
@@ -36,12 +37,18 @@ function options(argv) {
     if (!(name in named)) throw new Error('Unknown option ' + argv[i]);
     const value = argv[++i];
     if (value === undefined) throw new Error(`--${name} needs a value`);
-    if (name === 'preset') { named.preset = value; continue; }
+    if (name === 'preset') {
+      if (!PRESETS.includes(value)) throw new Error('--preset is one of ' + PRESETS.join(', '));
+      named.preset = value;
+      continue;
+    }
     const number = Number(value);
     if (!Number.isFinite(number) || number < 0 || (number === 0 && !maybeZero.has(name))) throw new Error(`--${name} needs a positive number`);
     if (whole.has(name) && !Number.isInteger(number)) throw new Error(`--${name} needs a whole number`);
     named[name] = number;
   }
+  if (named.crf > 51) throw new Error('--crf goes from 0 (lossless) to 51');
+  if (named.jobs > os.cpus().length) throw new Error(`--jobs is at most ${os.cpus().length} (one per processor core)`);
   if (rest.length !== 1) throw new Error('Usage: node tools/export.cjs <scene> [--hours 8] [--extra 0] [--fps 30] [--jobs 3] [--crf 18] [--preset medium] [--frames N]');
   if (Math.round((named.hours * 3600 + named.extra) * named.fps) < 1) throw new Error('The video needs at least one frame: give --hours or --extra');
   return { scene: rest[0], ...named };
@@ -102,7 +109,7 @@ function child(command, args, options) {
   if (process_.pid) {
     const group = -process_.pid;
     spawn('/bin/sh', ['-c', `while kill -0 ${process.pid} 2>/dev/null && kill -0 -- ${group} 2>/dev/null; do sleep 1; done; ` +
-      `kill -0 ${process.pid} 2>/dev/null || kill -9 -- ${group} 2>/dev/null`], { detached: true, stdio: 'ignore' }).unref();
+      `kill -0 ${process.pid} 2>/dev/null || { kill -0 -- ${group} 2>/dev/null && kill -9 -- ${group} 2>/dev/null; }`], { detached: true, stdio: 'ignore' }).unref();
   }
   return process_;
 }
@@ -217,9 +224,12 @@ async function renderLoop(o, page, total, perLoop, out) {
 }
 
 // One export per scene at a time: two would write the same files. The lock holds the owner's process id;
-// a lock whose owner has died is moved aside and taken afresh. Two exports may both find it dead and both
-// move what is there; the one that finds it moved a live export's lock puts it back.
+// a lock whose owner has died is moved aside and taken afresh.
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+// A lock's owner is only an export if that process still runs this tool: after a crash and a restart its
+// number may belong to anything else.
+const exporting = pid => alive(pid) &&
+  /export\.cjs/.test(spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).stdout || '');
 function readLock(lock) {
   try { return Number(fs.readFileSync(lock, 'utf8').trim()) || null; } catch { return null; }
 }
@@ -235,19 +245,22 @@ function lockScene(dir) {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
     }
+    let seen;
+    try { seen = fs.statSync(lock); } catch { continue; }
     const owner = readLock(lock);
-    let age = 0;
-    try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
     // An empty lock is one being written right now, unless it has been empty for a while.
-    if (owner ? alive(owner) : age < 5000) {
-      if (owner) throw new Error(`Scene already being exported (process ${owner})`);
+    if (owner ? exporting(owner) : Date.now() - seen.mtimeMs < 5000) {
+      if (owner) throw new Error(`Scene already being exported by process ${owner} (if it is not, delete ${path.relative(ROOT, lock)})`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
       continue;
     }
+    // Move the dead lock aside. If what was moved is not the file just judged dead (another export took
+    // the lock in between), it is put back.
     const aside = `${lock}.stale-${process.pid}`;
     try { fs.renameSync(lock, aside); } catch { continue; }
-    const moved = readLock(aside);
-    if (moved && moved !== owner && alive(moved)) {
+    let moved = null;
+    try { moved = fs.statSync(aside); } catch {}
+    if (moved && moved.ino !== seen.ino) {
       try { fs.linkSync(aside, lock); } catch {}
     }
     fs.rmSync(aside, { force: true });
@@ -275,8 +288,8 @@ async function main() {
   const scene = require(path.join(ROOT, 'sources', o.scene + '.cjs'));
   const perLoop = Math.round(entry.cycleSeconds * o.fps);
   if (Math.abs(perLoop - entry.cycleSeconds * o.fps) > 1e-6) throw new Error('A loop must last a whole number of frames');
-  try { fs.accessSync(CHROME, fs.constants.X_OK); }
-  catch { throw new Error(`Chrome not found at ${CHROME} (set CHROME to its path)`); }
+  try { fs.accessSync(CHROME, fs.constants.X_OK); if (!fs.statSync(CHROME).isFile()) throw new Error(); }
+  catch { throw new Error(`Chrome not found at ${CHROME} (set CHROME to the program inside the .app, …/Contents/MacOS/Google Chrome)`); }
   const dir = path.join(ROOT, 'renders', o.scene);
   fs.mkdirSync(dir, { recursive: true });
   lockScene(dir);

@@ -125,3 +125,35 @@ test('fireworks palms are not all turned the same way', () => {
     .map(i => { const q = sparksOf(i).p[0]; return Math.round(Math.atan2(q.uy, q.ux) * 180 / Math.PI / 10); });
   assert.ok(new Set(turns).size > 10, `first fronds point ${new Set(turns).size} ways`);
 });
+
+// A full-frame blur fades to transparent at the canvas edges; scenes that blur their whole background lay
+// the sharp picture underneath, so the edges do not darken toward black.
+for (const id of ['44', '45', '46', '98']) {
+  test(`scene ${id} lays its sharp background under the blurred one`, () => {
+    const draws = [];
+    const make = (w, h) => {
+      const canvas = { width: w, height: h };
+      const state = { filter: 'none' };
+      const ctx = new Proxy({ canvas }, {
+        get(t, k) {
+          if (k in t) return t[k];
+          if (k in state) return state[k];
+          if (k === 'createLinearGradient' || k === 'createRadialGradient' || k === 'createPattern') return () => ({ addColorStop() {} });
+          if (k === 'getImageData' || k === 'createImageData') return (...a) => { const [gw, gh] = a.length === 2 ? a : a.slice(2); return { width: gw, height: gh, data: new Uint8ClampedArray(Math.max(0, gw * gh * 4)) }; };
+          if (k === 'measureText') return s => ({ width: String(s).length * 8 });
+          if (k === 'getLineDash') return () => [];
+          if (k === 'drawImage') return (source, x = 0, y = 0) => draws.push({ to: canvas, from: source, filter: state.filter, full: x === 0 && y === 0 && source.width === 1920 && w === 1920 });
+          return () => {};
+        },
+        set(t, k, v) { state[k] = v; return true; },
+      });
+      canvas.getContext = () => ctx;
+      return canvas;
+    };
+    scene(id).createScene(make);
+    const blurred = draws.find(d => d.full && /blur\((1[4-9]|20)px\)/.test(d.filter));
+    assert.ok(blurred, 'the background is blurred over the whole frame');
+    assert.ok(draws.some(d => d.to === blurred.to && d.from === blurred.from && d.filter === 'none' && draws.indexOf(d) < draws.indexOf(blurred)),
+      'the same picture is drawn sharp, first, on the same canvas');
+  });
+}

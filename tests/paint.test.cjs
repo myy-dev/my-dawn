@@ -293,12 +293,29 @@ test('the lens blur and bloom copies replace the last frame\'s copies', () => {
   assert.strictEqual(bloom.op, 'copy');
 });
 
-test('a new scene draws its first frame twice and keeps the second (a canvas draws its first call slightly differently)', () => {
-  const { make } = recordingCanvas();
+test('every frame is painted after the black fill, not before', () => {
+  const { make, log } = recordingCanvas();
+  const main = make(1920, 1080).getContext('2d');
+  const frame = paint.finished(() => ctx => ctx.strokeRect(1, 2, 3, 4))(make);
+  for (const phase of [.3, .4]) {
+    log.length = 0;
+    frame(main, phase);
+    const order = log.filter(e => e.on[0] === 1920 && ((e.call === 'fillRect' && e.op === 'copy') || e.call === 'strokeRect'))
+      .map(e => (e.call === 'strokeRect' ? 'scene' : 'black'));
+    // per draw: the black fill, then the scene; the first frame is drawn three times
+    assert.deepStrictEqual(order, Array(phase === .3 ? 3 : 1).fill(['black', 'scene']).flat());
+  }
+});
+
+test('a new scene draws its first frame whole, finish and all, twice before the one it keeps', () => {
+  const { make, log } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
   const phases = [];
   const frame = paint.finished(() => (ctx, phase) => phases.push(phase))(make);
+  const finishes = () => log.filter(e => e.call === 'getImageData' && e.on[0] === 320).length;
   frame(main, .3);
+  assert.strictEqual(finishes(), 3, 'the finish (which reads the canvas back) runs for each of the three draws');
   frame(main, .4);
-  assert.deepStrictEqual(phases, [.3, .3, .4]);
+  assert.strictEqual(finishes(), 4);
+  assert.deepStrictEqual(phases, [.3, .3, .3, .4]);
 });

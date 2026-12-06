@@ -102,6 +102,10 @@ def build(output, export=False, only=None):
         if only not in ids:
             raise ValueError(f"No scene {only}")
         entries = [entry for entry in entries if entry["id"] == only]
+    if export:
+        # Only what the picture depends on, so tools/export.cjs, which reuses a drawn loop while the page is
+        # unchanged, does not draw it again for a new sound label or offset.
+        entries = [{key: entry[key] for key in ("id", "cycleSeconds", "sound", "finish") if key in entry} for entry in entries]
     script = "const sharedModules = {};\n"
     script += f"sharedModules[{js(THREE)}] = (() => {{\n{three_bundle()}\nreturn __three;\n}})();\n"
     script += "".join(
