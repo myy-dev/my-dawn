@@ -1,4 +1,6 @@
-"""Build a local HTML player from Canvas scenes, timeline settings, and WAV loops."""
+"""Build a local HTML player from Canvas scenes, timeline settings, stills and ambience (WAV loops, m4a shows).
+
+With --export, build instead the bare page tools/export.cjs drives to render a scene to video."""
 import argparse
 from base64 import b64encode
 import json
@@ -59,7 +61,7 @@ def module(path):
     )
 
 
-def build(output):
+def build(output, export=False):
     timing = read("timeline.json")
     entries = json.loads(timing)["scenes"]
     if not entries:
@@ -84,6 +86,8 @@ def build(output):
         ids.add(id_)
         base_modules.append(f"{js(id_)}: {module(f'sources/{id_}.cjs')}")
 
+        if export:
+            continue
         assets.append(asset(f"assets/stills/{id_}.jpg", f"still-{id_}"))
         if sound not in sounds:
             # Long shows ship as AAC; short loops stay WAV.
@@ -108,6 +112,13 @@ def build(output):
       return {{ ...entry, scene: {{ ...scene, createScene }} }};
     }});"""
 
+    if export:
+        document = read("web/export.html").replace("/* SCENES */", inline(script)).replace(
+            "/* EXPORT */", inline(read("web/export.js")))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(document, encoding="utf-8")
+        return
+
     document = read("web/index.html")
     replacements = {
         "__DAWN_ICON__": "data:image/png;base64," + data("web/dawn.png"),
@@ -125,5 +136,7 @@ def build(output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", nargs="?", type=Path, default=ROOT / "my-dawn-preview.html")
-    build(parser.parse_args().output)
+    parser.add_argument("output", nargs="?", type=Path)
+    parser.add_argument("--export", action="store_true", help="build the bare render page for tools/export.cjs")
+    args = parser.parse_args()
+    build(args.output or ROOT / ("renders/export.html" if args.export else "my-dawn-preview.html"), args.export)

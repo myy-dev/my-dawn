@@ -31,3 +31,13 @@ python3 build_preview.py
 ```
 
 생성된 `my-dawn-preview.html`을 브라우저에서 열면 됩니다. 환경음을 바꾸려면 `ambience.py`를 편집하고 NumPy가 설치된 Python에서 `python3 build_audio.py`로 음원을 다시 생성한 뒤 미리보기를 다시 만들면 됩니다. 불꽃 장면(10)은 24초 루프가 아니라 30분 동안 반복 없이 이어지는 쇼라서, 소리도 `sources/10.cjs`의 불꽃 일정을 읽어 30분짜리로 만들고 ffmpeg로 `assets/audio/fireworks.m4a`에 압축합니다.
+
+## 영상 출력
+
+장면 하나를 유튜브에 올릴 MP4로 만듭니다. 미리보기와 같은 코드로 한 루프를 헤드리스 Chrome에서 프레임마다 그려 4K(픽셀을 2배로 키워 픽셀 아트가 번지지 않게)·30fps·H.264로 인코딩하고, 소리(완성본에서는 AAC 192k로 한 번만 압축)와 함께 원하는 길이만큼 반복합니다. Google Chrome, ffmpeg, uv가 필요합니다.
+
+```sh
+node tools/export.cjs 10 --hours 8
+```
+
+`renders/<장면>/`에 한 루프 영상 `cycle.mp4`, 소리 `sound.wav`, 섬네일 `thumbnail.jpg`(1280×720), 완성본 `<장면>-<시간>h.mp4`가 생깁니다. `--frames 300`을 붙이면 루프 앞부분 300프레임만 `trial.mp4`로 빠르게 시험 출력합니다. `--extra 4`는 길이에 4초를 더합니다(8시간 4초처럼 딱 떨어지지 않게). `--jobs`(동시에 그릴 조각 수), `--crf`, `--preset`, `--fps`도 바꿀 수 있습니다.
