@@ -33,6 +33,8 @@ function background(make, rnd) {
     c.fillStyle = `rgba(255,230,200,${.05 + rnd() * .12})`; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill();
   }
   const out = make(W, H), o = out.getContext('2d');
+  // the sharp picture underneath: blur fades out toward the edges, which would otherwise show black
+  o.drawImage(bg, 0, 0);
   o.filter = 'blur(14px)'; o.drawImage(bg, 0, 0);
   return out;
 }

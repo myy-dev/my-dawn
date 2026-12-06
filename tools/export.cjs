@@ -6,10 +6,13 @@
 //
 //   node tools/export.cjs <scene> [--hours 8] [--extra 0] [--fps 30] [--jobs 3] [--crf 18] [--preset medium] [--frames N]
 //
-// Files go to renders/<scene>/: cycle.mp4 (one loop, picture only), sound.wav, thumbnail.jpg and
-// <scene>-<hours>h.mp4. --extra adds seconds past the hours (8 h 4 s reads less like a cut). --frames renders only the first N frames of the loop, to try settings quickly.
-// The loop is drawn again only when the render page or the encoding changed (cycle.json says).
-// Needs Google Chrome, ffmpeg and, for the sound, uv (ambience.py uses numpy).
+// Files go to renders/<scene>/: cycle.mp4 (one loop, picture only), sound.wav, thumbnail.jpg and the video,
+// named by its length (10-8h.mp4; with --extra 4, 10-8h4s.mp4: 8 h 4 s reads less like a cut).
+// --frames renders only the first N frames of the loop to renders/<scene>/trial.mp4, to try settings quickly.
+// The loop is drawn again only when the scene or the encoding changed (cycle.json says). Files are written
+// under a .partial name and renamed when complete, so a stopped export leaves the previous files intact.
+// Needs Google Chrome (or CHROME=<path>), ffmpeg, python3, `npm install` (esbuild for the page) and, for the
+// sound of long shows, uv (ambience.py uses numpy).
 const http = require('node:http');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -20,26 +23,28 @@ const crypto = require('node:crypto');
 const ROOT = path.join(__dirname, '..');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const WIDTH = 1920, HEIGHT = 1080, FRAME_BYTES = WIDTH * HEIGHT * 4;
+const FADE_SECONDS = 2;  // the sound fades out over the last seconds of the long video
 
 function options(argv) {
   const named = { hours: 8, extra: 0, fps: 30, jobs: 3, crf: 18, preset: 'medium', frames: null };
+  const whole = new Set(['fps', 'jobs', 'frames']), maybeZero = new Set(['hours', 'extra', 'crf']);
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
     const m = argv[i].match(/^--(\w+)$/);
     if (!m) { rest.push(argv[i]); continue; }
-    if (!(m[1] in named)) throw new Error('Unknown option ' + argv[i]);
+    const name = m[1];
+    if (!(name in named)) throw new Error('Unknown option ' + argv[i]);
     const value = argv[++i];
-    if (value === undefined) throw new Error(`--${m[1]} needs a value`);
-    named[m[1]] = m[1] === 'preset' ? value : Number(value);
-    if (m[1] !== 'preset' && !(named[m[1]] > 0 || (m[1] === 'extra' && named[m[1]] === 0))) throw new Error(`--${m[1]} needs a positive number`);
+    if (value === undefined) throw new Error(`--${name} needs a value`);
+    if (name === 'preset') { named.preset = value; continue; }
+    const number = Number(value);
+    if (!Number.isFinite(number) || number < 0 || (number === 0 && !maybeZero.has(name))) throw new Error(`--${name} needs a positive number`);
+    if (whole.has(name) && !Number.isInteger(number)) throw new Error(`--${name} needs a whole number`);
+    named[name] = number;
   }
-  if (rest.length !== 1) throw new Error('Usage: node tools/export.cjs <scene> [--hours 8] [--fps 30] [--jobs 3]');
+  if (rest.length !== 1) throw new Error('Usage: node tools/export.cjs <scene> [--hours 8] [--extra 0] [--fps 30] [--jobs 3] [--crf 18] [--preset medium] [--frames N]');
+  if (Math.round((named.hours * 3600 + named.extra) * named.fps) < 1) throw new Error('The video needs at least one frame: give --hours or --extra');
   return { scene: rest[0], ...named };
-}
-
-function run(command, args, label) {
-  const result = spawnSync(command, args, { cwd: ROOT, stdio: ['ignore', 'inherit', 'inherit'] });
-  if (result.status !== 0) throw new Error(`${label} failed (${command} exited ${result.status})`);
 }
 
 const seconds = s => s < 90 ? s.toFixed(0) + 's' : s < 5400 ? (s / 60).toFixed(1) + 'm' : (s / 3600).toFixed(2) + 'h';
@@ -55,30 +60,65 @@ function encoderArgs({ fps, crf, preset, jobs }) {
 
 // A render stops if no frame arrives for this long (a crashed tab leaves its browser process running).
 const STALL_MS = 120000;
-// Child processes and the scratch folder of the render in progress, cleaned up however it ends.
-const live = { processes: new Set(), work: null };
+// Child processes, the scratch folder, unfinished output files and the scene's lock of the export in
+// progress, cleaned up however it ends.
+const live = { processes: new Set(), work: null, lock: null, partials: new Set() };
 // Each child leads its own process group, so Chrome's helper processes go with it.
 const kill = child => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
 function cleanUp() {
   for (const child of live.processes) kill(child);
   live.processes.clear();
   if (live.work) fs.rmSync(live.work, { recursive: true, force: true });
-  live.work = null;
-}
-if (require.main === module) {
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { cleanUp(); process.exit(130); });
+  for (const file of live.partials) fs.rmSync(file, { force: true });
+  live.partials.clear();
+  if (live.lock && readLock(live.lock) === process.pid) fs.rmSync(live.lock, { force: true });
+  live.work = live.lock = null;
 }
 
+// Output files are written under a temporary name and renamed when complete, so an interrupted or
+// failed export never leaves a broken file under the real name, nor destroys the previous one.
+function partial(file) {
+  const temporary = file.replace(/(\.\w+)$/, '.partial$1');
+  live.partials.add(temporary);
+  return temporary;
+}
+function complete(temporary, file) {
+  fs.renameSync(temporary, file);
+  live.partials.delete(temporary);
+}
+if (require.main === module) {
+  for (const [signal, number] of [['SIGINT', 2], ['SIGTERM', 15], ['SIGHUP', 1]]) {
+    process.on(signal, () => { cleanUp(); process.exit(128 + number); });
+  }
+}
+
+// Every child leads its own process group and is watched by a small shell that kills the group, helpers and
+// all, as soon as this export is gone, even if it was killed outright and could not clean up: no Chrome or
+// ffmpeg keeps running (or writing) after it.
 function child(command, args, options) {
-  const process_ = spawn(command, args, { ...options, detached: true });
+  const process_ = spawn(command, args, { cwd: ROOT, ...options, detached: true });
   live.processes.add(process_);
   process_.on('exit', () => live.processes.delete(process_));
+  if (process_.pid) {
+    const group = -process_.pid;
+    spawn('/bin/sh', ['-c', `while kill -0 ${process.pid} 2>/dev/null && kill -0 -- ${group} 2>/dev/null; do sleep 1; done; ` +
+      `kill -0 ${process.pid} 2>/dev/null || kill -9 -- ${group} 2>/dev/null`], { detached: true, stdio: 'ignore' }).unref();
+  }
   return process_;
+}
+
+// Run a command to its end. Like every child it is killed if the export is stopped.
+function run(command, args, label) {
+  return new Promise((resolve, reject) => {
+    const process_ = child(command, args, { stdio: ['ignore', 'inherit', 'inherit'] });
+    process_.on('error', error => reject(new Error(`${label} failed: ${error.message}`)));
+    process_.on('close', code => code === 0 ? resolve() : reject(new Error(`${label} failed (${command} exited ${code})`)));
+  });
 }
 
 // Draw frames [0, total) in `jobs` slices at once, each slice its own Chrome and its own ffmpeg encoding
 // a part file; the parts are then joined without re-encoding. `page` is the render page's HTML.
-async function renderLoop(o, page, total, out) {
+async function renderLoop(o, page, total, perLoop, out) {
   const work = live.work;
   const count = Math.min(o.jobs, total);
   let fail;
@@ -152,10 +192,10 @@ async function renderLoop(o, page, total, out) {
         '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--mute-audio',
         `--window-size=${WIDTH},${HEIGHT}`,
-        `http://127.0.0.1:${port}/export.html?job=${s.j}&scene=${o.scene}&fps=${o.fps}&from=${s.from}&to=${s.to}`],
+        `http://127.0.0.1:${port}/export.html?job=${s.j}&scene=${o.scene}&fps=${o.fps}&from=${s.from}&to=${s.to}&loop=${perLoop}`],
         { stdio: 'ignore' });
-      chrome.on('error', error => fail(new Error(`Could not start Chrome (${CHROME}): ${error.message}`)));
-      chrome.on('exit', code => { if (s.next < s.to) fail(new Error(`Chrome for slice ${s.j} exited ${code}`)); });
+      chrome.on('error', error => fail(new Error('Could not start Chrome: ' + error.message)));
+      chrome.on('exit', () => { if (s.next < s.to) fail(new Error(`Chrome for slice ${s.j} closed before its last frame (${s.next} of ${s.to})`)); });
       s.chrome = chrome;
     }
   });
@@ -169,9 +209,62 @@ async function renderLoop(o, page, total, out) {
   }
   const list = path.join(work, 'parts.txt');
   fs.writeFileSync(list, slices.map(s => `file '${s.file}'\n`).join(''));
-  run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list,
-    '-c', 'copy', '-movflags', '+faststart', out], 'Joining the parts');
+  const joined = partial(out);
+  await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', list,
+    '-c', 'copy', '-movflags', '+faststart', joined], 'Joining the parts');
+  complete(joined, out);
   console.log(`Loop drawn in ${seconds((Date.now() - started) / 1000)}: ${path.relative(ROOT, out)}`);
+}
+
+// One export per scene at a time: two would write the same files. The lock holds the owner's process id;
+// a lock whose owner has died is moved aside and taken afresh. Two exports may both find it dead and both
+// move what is there; the one that finds it moved a live export's lock puts it back.
+const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+function readLock(lock) {
+  try { return Number(fs.readFileSync(lock, 'utf8').trim()) || null; } catch { return null; }
+}
+function lockScene(dir) {
+  const lock = path.join(dir, '.export.lock');
+  for (let attempt = 0; attempt < 50; attempt++) {
+    try {
+      const fd = fs.openSync(lock, 'wx');
+      fs.writeSync(fd, String(process.pid));
+      fs.closeSync(fd);
+      live.lock = lock;
+      return;
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+    }
+    const owner = readLock(lock);
+    let age = 0;
+    try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { continue; }
+    // An empty lock is one being written right now, unless it has been empty for a while.
+    if (owner ? alive(owner) : age < 5000) {
+      if (owner) throw new Error(`Scene already being exported (process ${owner})`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      continue;
+    }
+    const aside = `${lock}.stale-${process.pid}`;
+    try { fs.renameSync(lock, aside); } catch { continue; }
+    const moved = readLock(aside);
+    if (moved && moved !== owner && alive(moved)) {
+      try { fs.linkSync(aside, lock); } catch {}
+    }
+    fs.rmSync(aside, { force: true });
+  }
+  throw new Error('Could not take the export lock ' + lock);
+}
+
+// Scratch folders of exports that were killed outright (and so could not clean up) are removed.
+function clearOldScratch() {
+  for (const name of fs.readdirSync(os.tmpdir())) {
+    if (!name.startsWith('my-dawn-export-')) continue;
+    const folder = path.join(os.tmpdir(), name), owner = readLock(path.join(folder, 'owner'));
+    if (owner && alive(owner)) continue;
+    let age = Infinity;
+    try { age = Date.now() - fs.statSync(folder).mtimeMs; } catch {}
+    if (owner || age > 3600000) fs.rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 async function main() {
@@ -182,15 +275,22 @@ async function main() {
   const scene = require(path.join(ROOT, 'sources', o.scene + '.cjs'));
   const perLoop = Math.round(entry.cycleSeconds * o.fps);
   if (Math.abs(perLoop - entry.cycleSeconds * o.fps) > 1e-6) throw new Error('A loop must last a whole number of frames');
+  try { fs.accessSync(CHROME, fs.constants.X_OK); }
+  catch { throw new Error(`Chrome not found at ${CHROME} (set CHROME to its path)`); }
   const dir = path.join(ROOT, 'renders', o.scene);
   fs.mkdirSync(dir, { recursive: true });
+  lockScene(dir);
+  // Unfinished files of an export that was killed outright; with the lock held, nothing else writes them.
+  for (const name of fs.readdirSync(dir)) if (/\.partial\.\w+$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
 
-  // Each export builds its own render page in its own scratch folder, so two exports can run at once.
+  // The render page holds only this scene (and the shared code), built in this export's scratch folder.
+  clearOldScratch();
   live.work = fs.mkdtempSync(path.join(os.tmpdir(), 'my-dawn-export-'));
+  fs.writeFileSync(path.join(live.work, 'owner'), String(process.pid));
   const pagePath = path.join(live.work, 'export.html');
-  run('python3', ['build_preview.py', '--export', pagePath], 'Building the render page');
+  await run('python3', ['build_preview.py', '--export', '--scene', o.scene, pagePath], 'Building the render page');
   const page = fs.readFileSync(pagePath);
-  if (o.frames) return renderLoop(o, page, Math.min(o.frames, perLoop), path.join(dir, 'trial.mp4'));
+  if (o.frames) return renderLoop(o, page, Math.min(o.frames, perLoop), perLoop, path.join(dir, 'trial.mp4'));
   // The loop is reused only if it would come out the same: same page, same frame count, same encoding.
   const cycle = path.join(dir, 'cycle.mp4'), stamp = path.join(dir, 'cycle.json');
   const recipe = JSON.stringify({ page: crypto.createHash('sha256').update(page).digest('hex'),
@@ -198,36 +298,51 @@ async function main() {
   if (fs.existsSync(cycle) && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === recipe) console.log('Loop unchanged: reusing cycle.mp4');
   else {
     fs.rmSync(stamp, { force: true });
-    await renderLoop(o, page, perLoop, cycle);
+    await renderLoop(o, page, perLoop, perLoop, cycle);
     fs.writeFileSync(stamp, recipe);
   }
 
-  // The sound, lossless. Short loops are already WAV; long shows are synthesized again for their full length.
+  // The sound, lossless. Short loops are already WAV; long shows are synthesized again, as long as
+  // build_audio.py makes them (the longest loop of any scene with this sound).
   const sound = path.join(dir, 'sound.wav');
   const wav = path.join(ROOT, 'assets', 'audio', entry.sound + '.wav');
-  if (fs.existsSync(wav)) fs.copyFileSync(wav, sound);
-  else run('uv', ['run', '--no-project', '--with', 'numpy', 'python', 'ambience.py', entry.sound,
-    String(Math.max(24, entry.cycleSeconds)), sound], 'Synthesizing the sound');
+  const soundSeconds = Math.max(24, ...timeline.scenes.filter(e => e.sound === entry.sound).map(e => e.cycleSeconds));
+  const soundPart = partial(sound);
+  if (fs.existsSync(wav)) fs.copyFileSync(wav, soundPart);
+  else await run('uv', ['run', '--no-project', '--with', 'numpy', 'python', 'ambience.py', entry.sound,
+    String(soundSeconds), soundPart], 'Synthesizing the sound');
+  complete(soundPart, sound);
 
   // The moment the player's list shows (tools/lab.js makes the stills at the same phase), as a 1280x720
-  // thumbnail. JPEG is BT.601 full range; the video is BT.709 limited range, so the colours are converted.
+  // thumbnail. JPEG is BT.601 full range; the video is BT.709 limited range, so the colours are converted,
+  // with exact rounding (without it the picture comes out about 2 levels darker).
   const poster = ((scene.posterPhase ?? .28) % 1) * entry.cycleSeconds;
-  run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-ss', poster.toFixed(3), '-i', cycle,
-    '-frames:v', '1', '-vf', 'scale=1280:720:flags=area:out_color_matrix=bt601:out_range=pc',
-    '-q:v', '2', path.join(dir, 'thumbnail.jpg')], 'Thumbnail');
+  const thumbnail = path.join(dir, 'thumbnail.jpg'), thumbPart = partial(thumbnail);
+  await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-ss', poster.toFixed(3), '-i', cycle,
+    '-frames:v', '1', '-vf', 'scale=1280:720:flags=area+accurate_rnd+full_chroma_int:out_color_matrix=bt601:out_range=pc',
+    '-q:v', '2', thumbPart], 'Thumbnail');
+  complete(thumbPart, thumbnail);
 
   // Repeat picture and sound, each in its own loop, to the full length. The picture is copied as encoded;
-  // the sound is encoded once over the whole length, so there is no seam in it. The looped sound is
-  // trimmed at the scene's offset, so it starts there and wraps around, as the player does (seeking a
-  // looped input instead would break its timestamps at every wrap).
-  const long = path.join(dir, `${o.scene}-${o.hours}h.mp4`);
-  const length = o.hours * 3600 + o.extra, frames = Math.round(length * o.fps);
+  // the sound is encoded once over the whole length, so there is no seam in it, and fades out at the very
+  // end. The looped sound is trimmed at the scene's offset, so it starts there and wraps around, as the
+  // player does (seeking a looped input instead would break its timestamps at every wrap).
+  const frames = Math.round((o.hours * 3600 + o.extra) * o.fps), length = frames / o.fps;
+  const long = path.join(dir, `${o.scene}-${o.hours}h${o.extra ? o.extra + 's' : ''}.mp4`);
+  const fade = Math.min(FADE_SECONDS, length / 4);
+  const longPart = partial(long);
+  // The sound's channel layout is stated, so ffmpeg has nothing to guess (and warn about).
+  const channels = Number(spawnSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=channels',
+    '-of', 'csv=p=0', sound], { encoding: 'utf8' }).stdout) || 2;
   const started = Date.now();
-  run('ffmpeg', ['-hide_banner', '-loglevel', 'warning', '-y',
+  await run('ffmpeg', ['-hide_banner', '-loglevel', 'warning', '-y',
     '-stream_loop', '-1', '-i', cycle,
-    '-stream_loop', '-1', '-i', sound,
-    '-map', '0:v', '-map', '1:a', '-frames:v', String(frames), '-t', (frames / o.fps).toFixed(6), '-c:v', 'copy',
-    '-af', `atrim=start=${entry.soundOffsetSeconds ?? 0},asetpts=PTS-STARTPTS,aresample=48000`, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', long], 'Making the long video');
+    '-stream_loop', '-1', '-ch_layout', channels === 1 ? 'mono' : 'stereo', '-i', sound,
+    '-map', '0:v', '-map', '1:a', '-frames:v', String(frames), '-t', length.toFixed(6), '-c:v', 'copy',
+    '-af', `atrim=start=${entry.soundOffsetSeconds ?? 0},asetpts=PTS-STARTPTS,aresample=48000,` +
+      `afade=t=out:st=${(length - fade).toFixed(6)}:d=${fade.toFixed(6)}`,
+    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', longPart], 'Making the long video');
+  complete(longPart, long);
   console.log(`${path.relative(ROOT, long)} made in ${seconds((Date.now() - started) / 1000)}`);
 }
 

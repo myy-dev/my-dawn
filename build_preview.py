@@ -1,6 +1,6 @@
 """Build a local HTML player from Canvas scenes, timeline settings, stills and ambience (WAV loops, m4a shows).
 
-With --export, build instead the bare page tools/export.cjs drives to render a scene to video."""
+With --export, build instead the bare page tools/export.cjs drives to render a scene to video (--scene: only that one)."""
 import argparse
 from base64 import b64encode
 import json
@@ -61,7 +61,7 @@ def module(path):
     )
 
 
-def build(output, export=False):
+def build(output, export=False, only=None):
     timing = read("timeline.json")
     entries = json.loads(timing)["scenes"]
     if not entries:
@@ -84,6 +84,8 @@ def build(output, export=False):
         ):
             raise ValueError(f"Invalid settings for scene {id_}")
         ids.add(id_)
+        if only is not None and id_ != only:
+            continue
         base_modules.append(f"{js(id_)}: {module(f'sources/{id_}.cjs')}")
 
         if export:
@@ -96,6 +98,10 @@ def build(output, export=False):
             assets.append(asset(path.relative_to(ROOT), f"audio-{sound}", mime))
             sounds.add(sound)
 
+    if only is not None:
+        if only not in ids:
+            raise ValueError(f"No scene {only}")
+        entries = [entry for entry in entries if entry["id"] == only]
     script = "const sharedModules = {};\n"
     script += f"sharedModules[{js(THREE)}] = (() => {{\n{three_bundle()}\nreturn __three;\n}})();\n"
     script += "".join(
@@ -138,5 +144,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", nargs="?", type=Path)
     parser.add_argument("--export", action="store_true", help="build the bare render page for tools/export.cjs")
+    parser.add_argument("--scene", help="with --export, put only this scene in the page")
     args = parser.parse_args()
-    build(args.output or ROOT / ("renders/export.html" if args.export else "my-dawn-preview.html"), args.export)
+    if args.scene and not args.export:
+        parser.error("--scene needs --export")
+    build(args.output or ROOT / ("renders/export.html" if args.export else "my-dawn-preview.html"), args.export, args.scene)

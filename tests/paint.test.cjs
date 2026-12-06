@@ -232,19 +232,20 @@ test('quantizePixels dithers by grid position only, so repeated frames are ident
 });
 
 // A canvas that records, per call: which canvas (by size) it was made on, the call, its arguments and the
-// context's imageSmoothingEnabled at that moment.
+// context's imageSmoothingEnabled, compositing and fill at that moment.
 function recordingCanvas() {
   const log = [];
   const make = (w, h) => {
     const canvas = { width: w, height: h };
-    const state = { imageSmoothingEnabled: true };
+    const state = { imageSmoothingEnabled: true, globalCompositeOperation: 'source-over', fillStyle: '#000' };
     const ctx = new Proxy({ canvas }, {
       get(t, k) {
         if (k in t) return t[k];
         if (k in state) return state[k];
         if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
         if (k === 'getImageData') return (x, y, gw, gh) => { log.push({ on: [w, h], call: k, args: [x, y, gw, gh] }); return { width: gw, height: gh, data: new Uint8ClampedArray(gw * gh * 4) }; };
-        return (...args) => log.push({ on: [w, h], call: k, args: args.map(a => (a && a.width ? [a.width, a.height] : a)), smoothing: state.imageSmoothingEnabled });
+        return (...args) => log.push({ on: [w, h], call: k, args: args.map(a => (a && a.width ? [a.width, a.height] : a)),
+          smoothing: state.imageSmoothingEnabled, op: state.globalCompositeOperation, fill: state.fillStyle });
       },
       set(t, k, v) { state[k] = v; return true; },
     });
@@ -265,4 +266,39 @@ test('the finish ends by turning the frame into 6px pixel art, with no film grai
   assert.deepStrictEqual(last.args.slice(-4), [0, 0, 1920, 1080]);
   assert.strictEqual(last.smoothing, false, 'the grid is enlarged without smoothing');
   assert.ok(!log.some(e => e.call === 'createPattern'), 'no grain pattern is laid over the frame');
+});
+
+test('every frame starts from black, so it does not depend on the frames drawn before it', () => {
+  const { make, log } = recordingCanvas();
+  const main = make(1920, 1080).getContext('2d');
+  const frame = paint.finished(() => () => {})(make);
+  for (const phase of [.3, .4]) {
+    log.length = 0;
+    frame(main, phase);
+    const first = log.find(e => e.on[0] === 1920 && e.call !== 'save' && e.call !== 'setTransform');
+    assert.strictEqual(first.call, 'fillRect');
+    assert.deepStrictEqual(first.args, [0, 0, 1920, 1080]);
+    assert.strictEqual(first.op, 'copy');
+    assert.strictEqual(first.fill, '#000');
+  }
+});
+
+test('the lens blur and bloom copies replace the last frame\'s copies', () => {
+  const { make, log } = recordingCanvas();
+  const main = make(1920, 1080).getContext('2d');
+  paint.finished(() => () => {})(make)(main, .3);
+  const blur = log.find(e => e.call === 'drawImage' && e.on[0] === 960 && e.on[1] === 540);
+  const bloom = log.find(e => e.call === 'drawImage' && e.on[0] === 240 && e.on[1] === 135);
+  assert.strictEqual(blur.op, 'copy');
+  assert.strictEqual(bloom.op, 'copy');
+});
+
+test('a new scene draws its first frame twice and keeps the second (a canvas draws its first call slightly differently)', () => {
+  const { make } = recordingCanvas();
+  const main = make(1920, 1080).getContext('2d');
+  const phases = [];
+  const frame = paint.finished(() => (ctx, phase) => phases.push(phase))(make);
+  frame(main, .3);
+  frame(main, .4);
+  assert.deepStrictEqual(phases, [.3, .3, .4]);
 });

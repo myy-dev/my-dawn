@@ -24,6 +24,8 @@ function background(make, rnd) {
   for (let i = 0; i < 300; i++) { const x = rnd() * W, y = 560 + rnd() * 520, h = 40 + rnd() * 200; c.strokeStyle = `rgba(${60 + rnd() * 60},${80 + rnd() * 50},50,.5)`; c.lineWidth = 3 + rnd() * 6; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (rnd() - .5) * 40, y - h); c.stroke(); }
   for (let i = 0; i < 50; i++) { c.fillStyle = `rgba(255,236,200,${.06 + rnd() * .12})`; c.beginPath(); c.arc(rnd() * W, 300 + rnd() * 600, 12 + rnd() * 30, 0, TAU); c.fill(); }
   const out = make(W, H), o = out.getContext('2d');
+  // the sharp picture underneath: blur fades out toward the edges, which would otherwise show black
+  o.drawImage(bg, 0, 0);
   o.filter = 'blur(20px)'; o.drawImage(bg, 0, 0);
   return out;
 }

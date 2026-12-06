@@ -25,6 +25,8 @@ function background(make, rnd) {
   for (let i = 0; i < 60; i++) glow(c, rnd() * W, rnd() * H, 60 + rnd() * 160, 40 + rnd() * 120, rnd() < .5 ? '60,90,60' : '20,34,26', .4);
   for (let i = 0; i < 40; i++) { c.fillStyle = `rgba(230,240,220,${.05 + rnd() * .12})`; c.beginPath(); c.arc(rnd() * W, rnd() * H * .7, 10 + rnd() * 30, 0, TAU); c.fill(); }
   const out = make(W, H), o = out.getContext('2d');
+  // the sharp picture underneath: blur fades out toward the edges, which would otherwise show black
+  o.drawImage(bg, 0, 0);
   o.filter = 'blur(18px)'; o.drawImage(bg, 0, 0);
   return out;
 }

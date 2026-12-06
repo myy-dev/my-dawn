@@ -28,6 +28,8 @@ function background(make, rnd) {
   for (let i = 0; i < 20; i++) glow(c, rnd() * W, 520 + rnd() * 50, 30 + rnd() * 60, 14 + rnd() * 20, '40,50,44', .6);
   for (let i = 0; i < 40; i++) glow(c, rnd() * W, rnd() * 480, 60 + rnd() * 160, 40 + rnd() * 120, rnd() < .5 ? '70,96,70' : '24,36,28', .4);
   const out = make(W, H), o = out.getContext('2d');
+  // the sharp picture underneath: blur fades out toward the edges, which would otherwise show black
+  o.drawImage(bg, 0, 0);
   o.filter = 'blur(16px)'; o.drawImage(bg, 0, 0);
   return out;
 }
