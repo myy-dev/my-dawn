@@ -231,21 +231,26 @@ test('quantizePixels dithers by grid position only, so repeated frames are ident
   for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) assert.strictEqual(a[(y * 16 + x) * 4], a[((y + 4) * 16 + x + 4) * 4]);
 });
 
-// A canvas that records, per call: which canvas (by size) it was made on, the call, its arguments and the
-// context's imageSmoothingEnabled, compositing and fill at that moment.
+// A canvas that records, per call: which canvas it was made on (its size and a serial number), the call, its
+// arguments and the context's imageSmoothingEnabled, compositing, alpha and fill at that moment. save and
+// restore keep a stack of that state, as a real context does.
 function recordingCanvas() {
   const log = [];
+  let serial = 0;
   const make = (w, h) => {
-    const canvas = { width: w, height: h };
-    const state = { imageSmoothingEnabled: true, globalCompositeOperation: 'source-over', fillStyle: '#000' };
+    const canvas = { width: w, height: h, id: serial++ };
+    let state = { imageSmoothingEnabled: true, globalCompositeOperation: 'source-over', globalAlpha: 1, fillStyle: '#000', lineCap: 'butt' };
+    const stack = [];
     const ctx = new Proxy({ canvas }, {
       get(t, k) {
         if (k in t) return t[k];
         if (k in state) return state[k];
+        if (k === 'save') return () => stack.push({ ...state });
+        if (k === 'restore') return () => { if (stack.length) state = stack.pop(); };
         if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
-        if (k === 'getImageData') return (x, y, gw, gh) => { log.push({ on: [w, h], call: k, args: [x, y, gw, gh] }); return { width: gw, height: gh, data: new Uint8ClampedArray(gw * gh * 4) }; };
-        return (...args) => log.push({ on: [w, h], call: k, args: args.map(a => (a && a.width ? [a.width, a.height] : a)),
-          smoothing: state.imageSmoothingEnabled, op: state.globalCompositeOperation, fill: state.fillStyle });
+        if (k === 'getImageData') return (x, y, gw, gh) => { log.push({ on: [w, h], id: canvas.id, call: k, args: [x, y, gw, gh] }); return { width: gw, height: gh, data: new Uint8ClampedArray(gw * gh * 4) }; };
+        return (...args) => log.push({ on: [w, h], id: canvas.id, call: k, args: args.map(a => (a && a.width ? [a.width, a.height] : a)),
+          smoothing: state.imageSmoothingEnabled, op: state.globalCompositeOperation, alpha: state.globalAlpha, fill: state.fillStyle });
       },
       set(t, k, v) { state[k] = v; return true; },
     });
@@ -268,54 +273,57 @@ test('the finish ends by turning the frame into 6px pixel art, with no film grai
   assert.ok(!log.some(e => e.call === 'createPattern'), 'no grain pattern is laid over the frame');
 });
 
-test('every frame starts from black, so it does not depend on the frames drawn before it', () => {
+test('every frame starts from an opaque black fill, so it does not depend on the frames drawn before it', () => {
   const { make, log } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
   const frame = paint.finished(() => () => {})(make);
   for (const phase of [.3, .4]) {
     log.length = 0;
     frame(main, phase);
-    const first = log.find(e => e.on[0] === 1920 && e.call !== 'save' && e.call !== 'setTransform');
+    const first = log.find(e => e.id === 0 && e.call !== 'setTransform');
     assert.strictEqual(first.call, 'fillRect');
     assert.deepStrictEqual(first.args, [0, 0, 1920, 1080]);
-    assert.strictEqual(first.op, 'copy');
+    // an ordinary fill: 'copy' makes Chrome rasterise the following frame slightly differently now and then
+    assert.strictEqual(first.op, 'source-over');
+    assert.strictEqual(first.alpha, 1);
     assert.strictEqual(first.fill, '#000');
   }
 });
 
-test('the lens blur and bloom copies replace the last frame\'s copies', () => {
+test('the finish\'s scratch canvases (lens blur, edges, threshold, the three blooms) replace their last copies', () => {
   const { make, log } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
   paint.finished(() => () => {})(make)(main, .3);
-  const blur = log.find(e => e.call === 'drawImage' && e.on[0] === 960 && e.on[1] === 540);
-  const bloom = log.find(e => e.call === 'drawImage' && e.on[0] === 240 && e.on[1] === 135);
-  assert.strictEqual(blur.op, 'copy');
-  assert.strictEqual(bloom.op, 'copy');
-});
-
-test('every frame is painted after the black fill, not before', () => {
-  const { make, log } = recordingCanvas();
-  const main = make(1920, 1080).getContext('2d');
-  const frame = paint.finished(() => ctx => ctx.strokeRect(1, 2, 3, 4))(make);
-  for (const phase of [.3, .4]) {
-    log.length = 0;
-    frame(main, phase);
-    const order = log.filter(e => e.on[0] === 1920 && ((e.call === 'fillRect' && e.op === 'copy') || e.call === 'strokeRect'))
-      .map(e => (e.call === 'strokeRect' ? 'scene' : 'black'));
-    // per draw: the black fill, then the scene; the first frame is drawn three times
-    assert.deepStrictEqual(order, Array(phase === .3 ? 3 : 1).fill(['black', 'scene']).flat());
+  const scratch = [...new Set(log.filter(e => e.id !== 0 && e.call === 'drawImage' && e.on[0] !== 320).map(e => e.id))];
+  assert.strictEqual(scratch.length, 6, 'half, edges, small and three bloom canvases');
+  for (const id of scratch) {
+    const firstDraw = log.find(e => e.id === id && e.call === 'drawImage');
+    assert.strictEqual(firstDraw.op, 'copy', `canvas ${firstDraw.on.join('x')} #${id} is drawn with 'copy'`);
   }
 });
 
-test('a new scene draws its first frame whole, finish and all, twice before the one it keeps', () => {
+test('each frame is the black fill and then the scene, once', () => {
   const { make, log } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
   const phases = [];
-  const frame = paint.finished(() => (ctx, phase) => phases.push(phase))(make);
-  const finishes = () => log.filter(e => e.call === 'getImageData' && e.on[0] === 320).length;
+  const frame = paint.finished(() => (ctx, phase) => { phases.push(phase); ctx.strokeRect(1, 2, 3, 4); })(make);
+  for (const phase of [.3, .4]) {
+    log.length = 0;
+    frame(main, phase);
+    const order = log.filter(e => e.id === 0 && (e.args.join() === '0,0,1920,1080' && e.call === 'fillRect' && e.fill === '#000' || e.call === 'strokeRect'))
+      .map(e => (e.call === 'strokeRect' ? 'scene' : 'black'));
+    assert.deepStrictEqual(order, ['black', 'scene']);
+  }
+  assert.deepStrictEqual(phases, [.3, .4]);
+});
+
+test('drawing state a scene leaves behind does not carry over into the next frame', () => {
+  const { make } = recordingCanvas();
+  const main = make(1920, 1080).getContext('2d');
+  const seen = [];
+  const frame = paint.finished(() => ctx => { seen.push([ctx.lineCap, ctx.globalAlpha]); ctx.lineCap = 'round'; ctx.globalAlpha = .5; })(make);
   frame(main, .3);
-  assert.strictEqual(finishes(), 3, 'the finish (which reads the canvas back) runs for each of the three draws');
   frame(main, .4);
-  assert.strictEqual(finishes(), 4);
-  assert.deepStrictEqual(phases, [.3, .3, .3, .4]);
+  assert.deepStrictEqual(seen, [['butt', 1], ['butt', 1]]);
+  assert.strictEqual(main.lineCap, 'butt');
 });

@@ -39,10 +39,6 @@
     context.save();
     try { paint(context, (i % perCycle) / perCycle); } finally { context.restore(); }
   };
-  // A few scenes still draw a frame slightly differently depending on the frame just before it (a few art
-  // pixels), so each slice first draws the two frames before its own, as continuous playback would have:
-  // slices then join seamlessly, and frame 0 follows the end of the loop, as it does when the video repeats.
-  for (const back of [2, 1]) draw((from - back + perCycle) % perCycle);
   for (let i = from; i < to; i++) {
     draw(i);
     check();

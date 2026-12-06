@@ -4,7 +4,7 @@
 // same code the player runs, frame by frame, and encoded at 4K (each pixel doubled, so the pixel art stays
 // sharp); its sound is joined, and the loop is repeated to the requested length with a thumbnail beside it.
 //
-//   node tools/export.cjs <scene> [--hours 8] [--extra 0] [--fps 30] [--jobs 3] [--crf 18] [--preset medium] [--frames N]
+//   node tools/export.cjs <scene> [--hours 8] [--extra 0] [--fps 30] [--jobs 6] [--crf 18] [--preset medium] [--frames N]
 //
 // Files go to renders/<scene>/: cycle.mp4 (one loop, picture only), sound.wav, thumbnail.jpg and the video,
 // named by its length (10-8h.mp4; with --extra 4, 10-8h4s.mp4: 8 h 4 s reads less like a cut).
@@ -25,9 +25,10 @@ const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/M
 const WIDTH = 1920, HEIGHT = 1080, FRAME_BYTES = WIDTH * HEIGHT * 4;
 const FADE_SECONDS = 2;  // the sound fades out over the last seconds of the long video
 
+const CORES = Math.max(1, os.availableParallelism?.() || os.cpus().length);
 const PRESETS = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow', 'placebo'];
 function options(argv) {
-  const named = { hours: 8, extra: 0, fps: 30, jobs: 3, crf: 18, preset: 'medium', frames: null };
+  const named = { hours: 8, extra: 0, fps: 30, jobs: null, crf: 18, preset: 'medium', frames: null };
   const whole = new Set(['fps', 'jobs', 'frames']), maybeZero = new Set(['hours', 'extra', 'crf']);
   const rest = [];
   for (let i = 0; i < argv.length; i++) {
@@ -48,8 +49,9 @@ function options(argv) {
     named[name] = number;
   }
   if (named.crf > 51) throw new Error('--crf goes from 0 (lossless) to 51');
-  if (named.jobs > os.cpus().length) throw new Error(`--jobs is at most ${os.cpus().length} (one per processor core)`);
-  if (rest.length !== 1) throw new Error('Usage: node tools/export.cjs <scene> [--hours 8] [--extra 0] [--fps 30] [--jobs 3] [--crf 18] [--preset medium] [--frames N]');
+  if (named.jobs > CORES) throw new Error(`--jobs is at most ${CORES} (one per processor core)`);
+  named.jobs ??= Math.min(6, CORES);
+  if (rest.length !== 1) throw new Error('Usage: node tools/export.cjs <scene> [--hours 8] [--extra 0] [--fps 30] [--jobs 6] [--crf 18] [--preset medium] [--frames N]');
   if (Math.round((named.hours * 3600 + named.extra) * named.fps) < 1) throw new Error('The video needs at least one frame: give --hours or --extra');
   return { scene: rest[0], ...named };
 }
@@ -62,7 +64,7 @@ function encoderArgs({ fps, crf, preset, jobs }) {
     '-vf', 'scale=3840:2160:flags=neighbor:out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709',
     '-c:v', 'libx264', '-preset', preset, '-crf', String(crf), '-g', String(fps * 2),
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-    '-threads', String(Math.max(2, Math.floor(os.cpus().length / jobs)))];
+    '-threads', String(Math.max(2, Math.floor(CORES / jobs)))];
 }
 
 // A render stops if no frame arrives for this long (a crashed tab leaves its browser process running).
@@ -198,6 +200,9 @@ async function renderLoop(o, page, total, perLoop, out) {
       const chrome = child(CHROME, ['--headless=new', `--user-data-dir=${path.join(work, `chrome-${s.j}`)}`,
         '--no-first-run', '--no-default-browser-check', '--disable-background-timer-throttling',
         '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--mute-audio',
+        // 2D canvases drawn on the CPU: on the GPU, Chrome now and then rasterises a whole slice a few art
+        // pixels differently when several run at once, so slices would not join exactly. About half as fast.
+        '--disable-accelerated-2d-canvas',
         `--window-size=${WIDTH},${HEIGHT}`,
         `http://127.0.0.1:${port}/export.html?job=${s.j}&scene=${o.scene}&fps=${o.fps}&from=${s.from}&to=${s.to}&loop=${perLoop}`],
         { stdio: 'ignore' });
@@ -224,46 +229,46 @@ async function renderLoop(o, page, total, perLoop, out) {
 }
 
 // One export per scene at a time: two would write the same files. The lock holds the owner's process id;
-// a lock whose owner has died is moved aside and taken afresh.
+// a lock whose owner is no longer an export is taken over.
 const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
 // A lock's owner is only an export if that process still runs this tool: after a crash and a restart its
 // number may belong to anything else.
-const exporting = pid => alive(pid) &&
-  /export\.cjs/.test(spawnSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' }).stdout || '');
+// If ps cannot answer, the process is taken to be an export: better to refuse than to run twice.
+function exporting(pid) {
+  if (!alive(pid)) return false;
+  const ps = spawnSync('/bin/ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+  if (ps.error || (ps.status !== 0 && ps.status !== 1)) return true;
+  return /export\.cjs/.test(ps.stdout || '');
+}
 function readLock(lock) {
   try { return Number(fs.readFileSync(lock, 'utf8').trim()) || null; } catch { return null; }
 }
+// The lock is read, judged and written only while holding a gate file, created exclusively and removed at
+// once, so two exports starting together can never both take it. A gate left by an export killed in that
+// instant is cleared after a few seconds.
+const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function lockScene(dir) {
-  const lock = path.join(dir, '.export.lock');
-  for (let attempt = 0; attempt < 50; attempt++) {
-    try {
-      const fd = fs.openSync(lock, 'wx');
-      fs.writeSync(fd, String(process.pid));
-      fs.closeSync(fd);
-      live.lock = lock;
-      return;
-    } catch (error) {
+  const lock = path.join(dir, '.export.lock'), gate = lock + '.gate';
+  for (let attempt = 0; attempt < 200; attempt++) {
+    let fd;
+    try { fd = fs.openSync(gate, 'wx'); } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-    }
-    let seen;
-    try { seen = fs.statSync(lock); } catch { continue; }
-    const owner = readLock(lock);
-    // An empty lock is one being written right now, unless it has been empty for a while.
-    if (owner ? exporting(owner) : Date.now() - seen.mtimeMs < 5000) {
-      if (owner) throw new Error(`Scene already being exported by process ${owner} (if it is not, delete ${path.relative(ROOT, lock)})`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+      try { if (Date.now() - fs.statSync(gate).mtimeMs > 5000) fs.rmSync(gate, { force: true }); } catch {}
+      pause(50);
       continue;
     }
-    // Move the dead lock aside. If what was moved is not the file just judged dead (another export took
-    // the lock in between), it is put back.
-    const aside = `${lock}.stale-${process.pid}`;
-    try { fs.renameSync(lock, aside); } catch { continue; }
-    let moved = null;
-    try { moved = fs.statSync(aside); } catch {}
-    if (moved && moved.ino !== seen.ino) {
-      try { fs.linkSync(aside, lock); } catch {}
+    try {
+      const owner = fs.existsSync(lock) ? readLock(lock) : null;
+      if (owner && owner !== process.pid && exporting(owner)) {
+        throw new Error(`Scene already being exported by process ${owner} (if it is not, delete ${path.relative(ROOT, lock)})`);
+      }
+      fs.writeFileSync(lock, String(process.pid));
+      live.lock = lock;
+      return;
+    } finally {
+      fs.closeSync(fd);
+      fs.rmSync(gate, { force: true });
     }
-    fs.rmSync(aside, { force: true });
   }
   throw new Error('Could not take the export lock ' + lock);
 }
@@ -273,7 +278,7 @@ function clearOldScratch() {
   for (const name of fs.readdirSync(os.tmpdir())) {
     if (!name.startsWith('my-dawn-export-')) continue;
     const folder = path.join(os.tmpdir(), name), owner = readLock(path.join(folder, 'owner'));
-    if (owner && alive(owner)) continue;
+    if (owner && exporting(owner)) continue;
     let age = Infinity;
     try { age = Date.now() - fs.statSync(folder).mtimeMs; } catch {}
     if (owner || age > 3600000) fs.rmSync(folder, { recursive: true, force: true });
@@ -307,7 +312,7 @@ async function main() {
   // The loop is reused only if it would come out the same: same page, same frame count, same encoding.
   const cycle = path.join(dir, 'cycle.mp4'), stamp = path.join(dir, 'cycle.json');
   const recipe = JSON.stringify({ page: crypto.createHash('sha256').update(page).digest('hex'),
-    frames: perLoop, encoder: encoderArgs({ ...o, jobs: 1 }).filter((a, i, all) => all[i - 1] !== '-threads') });
+    frames: perLoop, raster: 'cpu', encoder: encoderArgs({ ...o, jobs: 1 }).filter((a, i, all) => all[i - 1] !== '-threads') });
   if (fs.existsSync(cycle) && fs.existsSync(stamp) && fs.readFileSync(stamp, 'utf8') === recipe) console.log('Loop unchanged: reusing cycle.mp4');
   else {
     fs.rmSync(stamp, { force: true });
