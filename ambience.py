@@ -198,10 +198,12 @@ def fireworks_show(seconds):
 
     Works at half rate, which is what build_audio.py writes anyway, to keep 30 minutes in memory."""
     rate = RATE // 2
-    schedule = json.loads(subprocess.run(
-        ["node", "-e", "process.stdout.write(JSON.stringify(require(process.argv[1]).show))",
+    scene = json.loads(subprocess.run(
+        ["node", "-e", "const m = require(process.argv[1]);"
+         "process.stdout.write(JSON.stringify({show: m.show, climb: m.launchSeconds}))",
          str(Path(__file__).resolve().parent / "sources" / "10.cjs")],
         check=True, capture_output=True, text=True).stdout)
+    schedule, climb = scene["show"], scene["climb"]
     loop = synthesize("fireworks", 24, raw=True)[::2].astype(np.float32)
     count = round(seconds * rate)
     stereo = np.tile(loop, (int(np.ceil(count / len(loop))), 1))[:count]
@@ -220,6 +222,8 @@ def fireworks_show(seconds):
         return (band / band.std()).astype(np.float32)
 
     thump, echo, hiss = texture(38, 420, -0.6), texture(36, 280, -0.7), texture(900, 3400, -0.2)
+    # A duller thump for the soft, few-star shells, and a low hush for the ones that pour down.
+    dull, hush = texture(30, 210, -0.8), texture(220, 1300, -0.5)
 
     def add(start, signal, pan):
         first = round(start * rate)
@@ -234,35 +238,43 @@ def fireworks_show(seconds):
         index = (round(start * rate) + np.arange(round(length * rate))) % span
         return source[index]
 
-    # Sound is kept in sync with the picture: no distance delay, and the launch hiss spans the whole
-    # 0.95 s climb that sources/10.cjs draws (LAUNCH there).
-    delay, climb = 0.0, 0.95
+    # Every sound starts on the picture: the launch hiss spans the climb, the boom lands on the flash.
     for shell in schedule:
-        burst, size = shell["t"], shell["r"] / 300
+        burst, size, kind = shell["t"], shell["r"] / 300, shell["type"]
         pan = (shell["x"] - 960) / 960 * 0.4
-        # Launch: an airy rising hiss while the shell climbs.
+        # Launch: an airy hiss that swells and fades while the shell climbs.
         rise = np.sin(np.pi * np.arange(round(climb * rate)) / (climb * rate)) ** 2
         add(burst - climb, 0.10 * rise * voice(hiss, burst - climb, climb), pan)
-        # Burst: a low thump, sized by the shell, and a softer echo off the far shore.
+        # Burst: a low thump, sized by the shell, with a tone gliding from 52 Hz down to about 21 Hz,
+        # and a softer echo off the far shore. Dahlias and leaves, with few soft stars, thump duller.
         age = np.arange(round(2.2 * rate)) / rate
         envelope = (1 - np.exp(-age * 300)) * np.exp(-age * 2.6)
-        add(burst + delay, size * envelope * (0.9 * voice(thump, burst + delay, 2.2)
-                                              + 0.5 * np.sin(2 * np.pi * (52 - 14 * age) * age)), pan)
-        add(burst + delay + 0.42, 0.22 * size * np.exp(-age * 2.2) * (1 - np.exp(-age * 60))
-            * voice(echo, burst + delay + 0.42, 2.2), -pan * 0.5)
-        # Strobes crackle and willow-like shells sizzle while their sparks fall.
-        crackle = {"strobe": (0.7, 1.6, 260), "willow": (1.0, 2.4, 70), "kamuro": (1.0, 2.4, 70)}.get(shell["type"])
+        soft = kind in ("dahlia", "leaves")
+        body = voice(dull if soft else thump, burst, 2.2)
+        tone = np.sin(2 * np.pi * ((44 if soft else 52) * age - 7 * age * age))
+        add(burst, size * envelope * (0.9 * body + 0.5 * tone), pan)
+        add(burst + 0.42, 0.22 * size * np.exp(-age * 2.2) * (1 - np.exp(-age * 60))
+            * voice(echo, burst + 0.42, 2.2), -pan * 0.5)
+        # Palms and horsetails pour down for about three seconds: a low hush that follows the fall.
+        if kind in ("palm", "horsetail"):
+            fall = np.arange(round(3.2 * rate)) / rate
+            swell = (1 - np.exp(-fall * 4)) * np.clip(1 - fall / 3.2, 0, 1) ** 1.5
+            add(burst + 0.2, 0.5 * size * swell * voice(hush, burst + 0.2, 3.2), pan)
+        # Strobes crackle, mostly early and fading as their blinking sparks thin out. Willow and kamuro
+        # trails fall evenly for about four seconds, so their sizzle is spread evenly and fades gently.
+        crackle = {"strobe": (0.7, 1.6, 260, 1.8, 0.8), "willow": (1.0, 3.0, 85, 1.0, 0.5),
+                   "kamuro": (1.0, 3.0, 85, 1.0, 0.5)}.get(kind)
         if crackle:
-            start, length, clicks = crackle
+            start, length, clicks, bunch, decay = crackle
             tick_length = round(0.004 * rate)
             fade = np.linspace(1, 0, tick_length)
             for _ in range(clicks):
-                # Most clicks come early and they fade, the way the sparks thin out on screen.
-                into = rng.random() ** 1.8
-                at = burst + delay + start + length * into
-                add(at, 0.35 * (1 - 0.8 * into) * rng.uniform(0.05, 0.16) * rng.uniform(-1, 1, tick_length) * fade, pan)
+                into = rng.random() ** bunch
+                add(burst + start + length * into, 0.35 * (1 - decay * into) * rng.uniform(0.05, 0.16)
+                    * rng.uniform(-1, 1, tick_length) * fade, pan)
     # Level by the surf alone, not the whole show: the show has long quiet stretches, so levelling by its
-    # overall rms would lift the surf and squash the bursts. -42 dBFS matches the surf under the old 24 s loop.
+    # overall rms would lift the surf and squash the bursts. -42 dBFS sets the surf as quiet as the other
+    # scenes' beds.
     surf = loop - loop.mean(axis=0)
     # No taper at the ends: the surf is already seamless (24 s × 75) and the show ends in quiet sky, and
     # a fade would dip the sound at every join when the half hour is repeated.

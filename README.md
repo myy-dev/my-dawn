@@ -21,7 +21,7 @@
 | `durationSeconds` | 총 재생 시간. 예를 들어 `3600`이면 한 시간, `null`이면 계속 반복합니다. |
 | `cycleSeconds` | 비나 물결 같은 화면 속 움직임이 한 바퀴 도는 시간입니다. |
 
-기존 장면은 `sources/`에, 새 장면은 분류별로 `families/`에 있습니다. 장면 함수는 반복 주기의 진행도인 `phase`를 받아 한 프레임을 그립니다. 환경음은 `assets/audio/`의 WAV 음원을 반복하고 `assets/stills/`의 JPEG는 목록에서 사용합니다.
+장면 100편은 모두 `sources/`에 있습니다. 장면 함수는 반복 주기의 진행도인 `phase`를 받아 한 프레임을 그립니다. 환경음은 `assets/audio/`의 음원(대부분 24초 WAV, 불꽃은 30분 m4a)을 반복하고 `assets/stills/`의 JPEG는 목록에서 사용합니다.
 
 압축을 푼 폴더에서 다음 명령으로 미리보기를 만들 수 있습니다. 처음 한 번은 `npm install`로 three.js와 esbuild를 설치해야 합니다.
 

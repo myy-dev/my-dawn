@@ -87,10 +87,10 @@ const k=willow?.8:kamuro?.7:palm?.9:horse?1.6:1.1;
 // Front/back sparks of a sphere project toward the center, so a peony fills in instead of reading as a hoop.
 const p=Array.from({length:n},(_,i)=>{
 // Saturn: the first 130 sparks make the ring, the rest a smaller sphere.
-const band=saturn&&i<130, ring=band;
-const angle=(band?i/130:i/n)*Math.PI*2+rnd()*.06, depth=rnd()*2-1, ember=!ring&&!palm&&!leaves&&!dahlia&&!horse&&!saturn&&i%4===0, inner=ty==='pistil'&&i%4===1;
+const band=saturn&&i<130;
+const angle=(band?i/130:i/n)*Math.PI*2+rnd()*.06, depth=rnd()*2-1, ember=!palm&&!leaves&&!dahlia&&!horse&&!saturn&&i%4===0, inner=ty==='pistil'&&i%4===1;
 let ux=Math.cos(angle),uy=Math.sin(angle),v;
-if(ring){v=.95+rnd()*.1;uy*=b.tilt;const cr=Math.cos(b.rot),sr=Math.sin(b.rot);[ux,uy]=[ux*cr-uy*sr,ux*sr+uy*cr];}
+if(band){v=.95+rnd()*.1;uy*=b.tilt;const cr=Math.cos(b.rot),sr=Math.sin(b.rot);[ux,uy]=[ux*cr-uy*sr,ux*sr+uy*cr];}
 else if(palm)v=.88+rnd()*.14;
 else if(leaves)v=.45+rnd()*.55;
 else if(horse){v=.35+rnd()*.35;uy=uy*.6-.35;}
@@ -191,5 +191,7 @@ module.exports = {
   // The poster catches the first finale just as its shells open.
   posterPhase: (show.find(b => b.finale).t + 1.1) / loopSeconds,
   show,
+  // ambience.py times the launch hiss to this climb.
+  launchSeconds: LAUNCH,
   createScene,
 };
