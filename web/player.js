@@ -119,7 +119,7 @@ function startSound() {
   if (audioScene !== current.id) {
     const data = document.getElementById('audio-' + current.scene.sound);
     audioScene = current.id;
-    audio.src = 'data:audio/wav;base64,' + data.textContent;
+    audio.src = 'data:' + (data.dataset.type || 'audio/wav') + ';base64,' + data.textContent;
   }
   soundPosition();
   audio.play().catch(error => {

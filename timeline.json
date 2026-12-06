@@ -74,7 +74,7 @@
     },
     {
       "id": "10",
-      "cycleSeconds": 24,
+      "cycleSeconds": 1800,
       "durationSeconds": null,
       "sound": "fireworks",
       "soundLabel": "물가에 울리는 불꽃 소리",

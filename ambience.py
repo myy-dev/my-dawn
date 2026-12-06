@@ -1,5 +1,7 @@
 """Generate a seamless, quiet stereo ambience for each scene."""
 import argparse
+import json
+import subprocess
 import wave
 import zlib
 from pathlib import Path
@@ -9,7 +11,7 @@ import numpy as np
 RATE = 48_000
 
 
-def synthesize(kind, seconds):
+def synthesize(kind, seconds, raw=False):
     count = round(seconds * RATE)
     frequency = np.fft.rfftfreq(count, 1 / RATE)
     angle = np.arange(count) * (2 * np.pi / count)
@@ -92,49 +94,11 @@ def synthesize(kind, seconds):
         bed(0.004, 270, 1830, -0.42, 0.35, 0.91 + 0.06 * np.sin(2 * angle))
         events(24, 0.008, 380, 1650, 0.12)
     elif kind == "fireworks":
-        # Low surf under the show in sources/10.cjs: the 12-second shell list plays twice per loop.
+        # Low surf under the show in sources/10.cjs; the shells themselves are added by fireworks_show().
         tide = 0.82 + 0.14 * np.sin(4 * angle - 0.85) + 0.08 * np.sin(5 * angle)
         bed(0.010, 56, 880, -0.55, 0.27, tide)
         shore = (0.5 + 0.5 * np.sin(4 * angle - 1.5)) ** 1.5
         bed(0.004, 270, 1850, -0.48, 0.43, 0.42 + 0.77 * shore)
-        time = np.arange(count) / RATE
-        thump = noise(38, 420, -0.6)
-        echo = noise(36, 280, -0.7)
-        hiss = noise(900, 3400, -0.2)
-        shells = [(1.0, "peony", 300), (1.5, "ring", 280), (2.6, "peony", 300), (3.9, "willow", 340),
-                  (5.2, "strobe", 270), (6.1, "ring", 260), (7.3, "peony", 320), (8.1, "strobe", 330),
-                  (9.3, "willow", 370), (9.55, "peony", 300), (9.75, "peony", 290), (10.0, "ring", 280),
-                  (10.15, "strobe", 260)]
-        delay = 0.25  # sound reaches the shore a quarter second after the flash
-        show = np.zeros(count)
-        for repeat in (0, 12):
-            for burst, shell, radius in shells:
-                # Launch: an airy rising hiss in the 0.9 s before the burst.
-                since = (time - (burst + repeat - 0.9)) % seconds
-                rise = np.where(since < 0.9, np.sin(np.pi * since / 0.9) ** 2, 0)
-                show += 0.10 * rise * hiss
-                # Burst: a low thump, sized by the shell, and a softer echo off the far shore.
-                age = (time - (burst + repeat + delay)) % seconds
-                envelope = np.where(age < 2.2, (1 - np.exp(-age * 300)) * np.exp(-age * 2.6), 0)
-                size = radius / 300
-                show += size * envelope * (0.9 * thump + 0.5 * np.sin(2 * np.pi * (52 - 14 * age) * age))
-                late = (age - 0.42) % seconds
-                show += 0.22 * size * np.where(late < 2.2, np.exp(-late * 2.2) * (1 - np.exp(-late * 60)), 0) * echo
-                # Strobes crackle and willows sizzle while their sparks fall.
-                if shell in ("strobe", "willow"):
-                    start, span, clicks = (0.7, 1.6, 260) if shell == "strobe" else (1.0, 2.4, 70)
-                    for _ in range(clicks):
-                        at = burst + repeat + delay + start + span * rng.random() ** 0.8
-                        index = int(at * RATE) % count
-                        length = int(0.004 * RATE)
-                        tick = rng.uniform(0.05, 0.16) * rng.uniform(-1, 1, length) * np.linspace(1, 0, length)
-                        show[(index + np.arange(length)) % count] += 0.35 * tick
-        # Match the picture's fade over the last 0.8 s of each show.
-        cycle = time % 12
-        show *= np.clip((12 - cycle) / 0.8, 0, 1)
-        show *= 0.06
-        stereo[:, 0] += show
-        stereo[:, 1] += show
     elif kind == "lake":
         swell = 0.86 + 0.12 * np.sin(5 * angle + 0.8) + 0.10 * np.sin(3 * angle)
         bed(0.016, 92, 1480, -0.54, 0.39, swell)
@@ -193,6 +157,20 @@ def synthesize(kind, seconds):
     else:
         raise ValueError(f"Unknown ambience: {kind}")
 
+    if raw:
+        return stereo
+    return finish(stereo, kind, RATE)
+
+
+def render(kind, seconds):
+    """(samples, rate) for a sound: fireworks follow the scene's long show, the rest are short loops."""
+    if kind == "fireworks":
+        return fireworks_show(seconds), RATE // 2
+    return synthesize(kind, seconds), RATE
+
+
+def finish(stereo, kind, rate):
+    """Level, soft-clip and taper a mix so every scene sits at the same quiet loudness."""
     stereo -= stereo.mean(axis=0)
     rms = np.sqrt((stereo * stereo).mean())
     muted = {"snow", "wind", "lake", "record", "mechanism", "cascade", "laundry",
@@ -201,11 +179,78 @@ def synthesize(kind, seconds):
     target = 10 ** (target_dbfs / 20)
     stereo = 0.19 * np.tanh(stereo * (target / rms / 0.19))
     # Taper the waveform at the browser audio loop boundary.
-    edge = round(0.004 * RATE)
+    edge = round(0.004 * rate)
     ramp = np.sin(np.linspace(0, np.pi / 2, edge)) ** 2
     stereo[:edge] *= ramp[:, None]
     stereo[-edge:] *= ramp[::-1, None]
     return stereo
+
+
+def fireworks_show(seconds):
+    """The surf bed looped under every shell of sources/10.cjs, each boom timed to its flash.
+
+    Works at half rate, which is what build_audio.py writes anyway, to keep 30 minutes in memory."""
+    rate = RATE // 2
+    schedule = json.loads(subprocess.run(
+        ["node", "-e", "process.stdout.write(JSON.stringify(require(process.argv[1]).show))",
+         str(Path(__file__).resolve().parent / "sources" / "10.cjs")],
+        check=True, capture_output=True, text=True).stdout)
+    loop = synthesize("fireworks", 24, raw=True)[::2].astype(np.float32)
+    count = round(seconds * rate)
+    stereo = np.tile(loop, (int(np.ceil(count / len(loop))), 1))[:count]
+    rng = np.random.default_rng(zlib.crc32(b"fireworks-show"))
+    span = 24 * rate
+    frequency = np.fft.rfftfreq(span, 1 / rate)
+
+    def texture(low, high, tilt):
+        spectrum = np.fft.rfft(rng.standard_normal(span))
+        shape = (1 + (low / np.maximum(frequency, 1)) ** 8) ** -0.5
+        shape *= (1 + (frequency / high) ** 8) ** -0.5
+        shape *= (np.maximum(frequency, max(1, low)) / 150) ** tilt
+        spectrum *= shape
+        spectrum[0] = 0
+        band = np.fft.irfft(spectrum, n=span)
+        return (band / band.std()).astype(np.float32)
+
+    thump, echo, hiss = texture(38, 420, -0.6), texture(36, 280, -0.7), texture(900, 3400, -0.2)
+
+    def add(start, signal, pan):
+        first = round(start * rate)
+        end = min(count, first + len(signal))
+        if end <= first:
+            return
+        part = signal[: end - first] * 0.06
+        stereo[first:end, 0] += part * (1 - pan)
+        stereo[first:end, 1] += part * (1 + pan)
+
+    def voice(source, start, length):
+        index = (round(start * rate) + np.arange(round(length * rate))) % span
+        return source[index]
+
+    delay = 0.25  # sound reaches the shore a quarter second after the flash
+    for shell in schedule:
+        burst, size = shell["t"], shell["r"] / 300
+        pan = (shell["x"] - 960) / 960 * 0.4
+        # Launch: an airy rising hiss in the 0.9 s before the burst.
+        rise = np.sin(np.pi * np.arange(round(0.9 * rate)) / (0.9 * rate)) ** 2
+        add(burst - 0.9, 0.10 * rise * voice(hiss, burst - 0.9, 0.9), pan)
+        # Burst: a low thump, sized by the shell, and a softer echo off the far shore.
+        age = np.arange(round(2.2 * rate)) / rate
+        envelope = (1 - np.exp(-age * 300)) * np.exp(-age * 2.6)
+        add(burst + delay, size * envelope * (0.9 * voice(thump, burst + delay, 2.2)
+                                              + 0.5 * np.sin(2 * np.pi * (52 - 14 * age) * age)), pan)
+        add(burst + delay + 0.42, 0.22 * size * np.exp(-age * 2.2) * (1 - np.exp(-age * 60))
+            * voice(echo, burst + delay + 0.42, 2.2), -pan * 0.5)
+        # Strobes crackle and willow-like shells sizzle while their sparks fall.
+        crackle = {"strobe": (0.7, 1.6, 260), "willow": (1.0, 2.4, 70), "kamuro": (1.0, 2.4, 70)}.get(shell["type"])
+        if crackle:
+            start, length, clicks = crackle
+            tick_length = round(0.004 * rate)
+            fade = np.linspace(1, 0, tick_length)
+            for _ in range(clicks):
+                at = burst + delay + start + length * rng.random() ** 0.8
+                add(at, 0.35 * rng.uniform(0.05, 0.16) * rng.uniform(-1, 1, tick_length) * fade, pan)
+    return finish(stereo, "fireworks", rate)
 
 
 if __name__ == "__main__":
@@ -214,9 +259,9 @@ if __name__ == "__main__":
     parser.add_argument("seconds", type=float)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    samples = synthesize(args.sound, args.seconds)
+    samples, rate = render(args.sound, args.seconds)
     with wave.open(str(args.output), "wb") as output:
         output.setnchannels(2)
         output.setsampwidth(2)
-        output.setframerate(RATE)
+        output.setframerate(rate)
         output.writeframes(np.round(samples * 32767).astype("<i2").tobytes())

@@ -17,8 +17,9 @@ def data(path):
     return b64encode((ROOT / path).read_bytes()).decode("ascii")
 
 
-def asset(path, id_):
-    return f'<script id="{id_}" type="application/octet-stream">{data(path)}</script>'
+def asset(path, id_, mime=None):
+    kind = f' data-type="{mime}"' if mime else ""
+    return f'<script id="{id_}" type="application/octet-stream"{kind}>{data(path)}</script>'
 
 
 def inline(source):
@@ -85,7 +86,10 @@ def build(output):
 
         assets.append(asset(f"assets/stills/{id_}.jpg", f"still-{id_}"))
         if sound not in sounds:
-            assets.append(asset(f"assets/audio/{sound}.wav", f"audio-{sound}"))
+            # Long shows ship as AAC; short loops stay WAV.
+            long = ROOT / f"assets/audio/{sound}.m4a"
+            path, mime = (long, "audio/mp4") if long.exists() else (ROOT / f"assets/audio/{sound}.wav", "audio/wav")
+            assets.append(asset(path.relative_to(ROOT), f"audio-{sound}", mime))
             sounds.add(sound)
 
     script = "const sharedModules = {};\n"

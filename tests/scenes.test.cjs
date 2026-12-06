@@ -70,3 +70,16 @@ for (const id of ['01', '02', '03', '05', '06', '08', '27', '28', '32', '33', '3
     assert.ok(stageRenders(id) >= 1);
   });
 }
+
+// The fireworks show runs 30 minutes without repeating; its sound is built from the same schedule.
+test('fireworks show fits its 30-minute loop', () => {
+  const { show } = scene('10');
+  const timeline = require(path.join(__dirname, '..', 'timeline.json'));
+  assert.strictEqual(timeline.scenes.find(e => e.id === '10').cycleSeconds, 1800);
+  assert.ok(show.length > 300);
+  assert.ok(show.every((b, i) => i === 0 || b.t >= show[i - 1].t), 'shells are in time order');
+  // The first launch starts after the loop point and the last smoke clears before it.
+  assert.ok(show[0].t - 0.95 > 0);
+  assert.ok(show.at(-1).t + 8 < 1800);
+  assert.ok(new Set(show.map(b => b.type)).size >= 10);
+});

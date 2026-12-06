@@ -1,11 +1,62 @@
 'use strict';
 
-// Fireworks over still water: a 12-second show (eight shells and a five-shell finale) that plays twice
-// per 24-second loop, so it lines up with the 24-second ambience. Ported from the HyperFrames scene.
-const W = 1920, H = 1080, horizon = 700, showSeconds = 12, loopSeconds = 24;
-// Every slow motion (stars, shore lights, ripples) turns a whole number of times per show, so the loop is seamless.
+// Fireworks over still water: a 30-minute show that never repeats inside the loop. A seeded schedule mixes
+// busy stretches, quiet sky and the odd finale; ambience.py reads the same schedule so every boom lands on its flash.
+const W = 1920, H = 1080, horizon = 700, loopSeconds = 1800;
+// Every slow motion (stars, shore lights, ripples) turns a whole number of times per 12 s, so the loop is seamless.
 // Left 2D: fireworks and their reflections are all light; there are no objects to build.
-const K = Math.PI * 2 / showSeconds;
+const K = Math.PI * 2 / 12;
+// A shell is drawn from 0.95 s before its burst (the launch) until its smoke has cleared 8 s after.
+const LAUNCH = .95, LINGER = 8;
+
+// peony: projected sphere. willow: slow, long, drooping trails. strobe: sparks blink late in life.
+// pistil: a peony with a smaller sphere of a second colour inside. change: sparks turn from c to c2 mid-flight.
+// kamuro: dense pale-gold crown that sags slowly, with a little glitter along its trails.
+// palm: a few thick fronds that bend down. leaves: a handful of big embers that sway as they drift down.
+// dahlia: fewer, fatter stars than a peony. horsetail: a small burst that pours down like a waterfall.
+// saturn: a small sphere inside a flat, nearly level ring of a second colour.
+const KINDS = [['peony', 3, 270, 330], ['dahlia', 2, 230, 280], ['pistil', 2, 270, 320], ['change', 2, 280, 330],
+  ['kamuro', 2, 320, 360], ['willow', 1.5, 330, 370], ['palm', 1.5, 230, 270], ['horsetail', 1.5, 170, 210],
+  ['saturn', 1, 280, 320], ['leaves', 1, 180, 220], ['strobe', 1, 260, 320]];
+
+// The whole schedule, in time order: {t, x, y, r, c, c2, type, tilt, rot, finale}.
+function makeShow() {
+  let seed = 1618033;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const total = KINDS.reduce((sum, k) => sum + k[1], 0);
+  const shells = [];
+  const shell = (t, finale) => {
+    let roll = rnd() * total, kind = KINDS[0];
+    for (const k of KINDS) { if ((roll -= k[1]) < 0) { kind = k; break; } }
+    const type = kind[0];
+    // Keep clear of the last two shells so bursts spread across the sky.
+    let x = 0;
+    for (let tries = 0; tries < 6; tries++) {
+      x = 260 + rnd() * 1400;
+      if (shells.slice(-2).every(b => Math.abs(b.x - x) > 280)) break;
+    }
+    const gold = type === 'kamuro' || type === 'horsetail';
+    const c = gold ? (rnd() < .7 ? 5 : 0) : Math.floor(rnd() * 5);
+    const c2 = (c + 1 + Math.floor(rnd() * 4)) % 5;
+    shells.push({ t: +t.toFixed(3), x: Math.round(x), y: Math.round(230 + rnd() * 170), r: Math.round(kind[2] + rnd() * (kind[3] - kind[2])),
+      c, c2, type, tilt: .18 + rnd() * .08, rot: (rnd() - .5) * .1, finale: !!finale });
+  };
+  let t = 6;
+  while (t < loopSeconds - 40) {
+    // A busy stretch: one shell every 0.7 to 6 s for 40 to 150 s.
+    const end = Math.min(t + 40 + rnd() * 110, loopSeconds - 30), pace = 1.4 + rnd() * 2.6;
+    while (t < end) { shell(t); t += pace * (.5 + rnd()); }
+    // Sometimes it closes with a finale: four to six shells inside about 1.5 s.
+    if (rnd() < .45) {
+      const count = 4 + Math.floor(rnd() * 3);
+      for (let i = 0; i < count; i++) { shell(t, true); t += .18 + rnd() * .15; }
+    }
+    // Then quiet sky for 15 to 75 s.
+    t += 15 + rnd() * 60;
+  }
+  return shells;
+}
+const show = makeShow();
 
 function createScene(createCanvas) {
 const sky=createCanvas(W,horizon);const s=sky.getContext('2d');
@@ -16,37 +67,21 @@ const stars=Array.from({length:260},()=>({x:rnd()*W,y:rnd()*(horizon-70),r:.3+rn
 const colors=['255,192,96','255,105,167','102,232,223','184,162,255','232,238,255','255,214,150'];
 const rgb=colors.map(c=>c.split(',').map(Number));
 const moon={x:1720,y:120};
-// peony: projected sphere. ring: tilted circle. willow: slow, long, drooping trails. strobe: sparks blink late in life.
-// pistil: a peony with a smaller sphere of a second colour inside. change: sparks turn from c to c2 mid-flight.
-// kamuro: dense pale-gold crown that sags slowly, with a little glitter along its trails.
-// palm: a few thick fronds that bend down. leaves: a handful of big embers that sway as they drift down.
-// dahlia: fewer, fatter stars than a peony. horsetail: a small burst that pours down like a waterfall.
-// saturn: a small sphere inside a flat, nearly level ring of a second colour.
-const shots=[
-{t:1.0,x:960,y:300,r:300,c:0,type:'peony'},
-{t:1.5,x:520,y:330,r:260,c:1,type:'dahlia'},
-{t:2.6,x:1340,y:290,r:300,c:2,c2:0,type:'pistil'},
-{t:3.9,x:820,y:280,r:340,c:5,type:'kamuro'},
-{t:4.7,x:1560,y:330,r:250,c:0,type:'palm'},
-{t:5.2,x:400,y:320,r:270,c:3,type:'strobe'},
-{t:6.1,x:1250,y:270,r:190,c:5,type:'horsetail'},
-{t:7.3,x:640,y:270,r:320,c:2,c2:0,type:'change'},
-{t:8.1,x:1150,y:250,r:330,c:4,type:'strobe'},
-{t:8.6,x:300,y:250,r:200,c:0,type:'leaves'},
-// Finale: five shells inside one second, then the sky settles before the loop point.
-{t:9.3,x:960,y:320,r:370,c:0,type:'willow'},
-{t:9.55,x:500,y:330,r:300,c:1,c2:3,type:'change'},
-{t:9.75,x:1420,y:330,r:290,c:1,c2:4,type:'pistil'},
-{t:10.0,x:740,y:230,r:300,c:3,c2:4,type:'saturn',tilt:.22,rot:0},
-{t:10.15,x:1200,y:400,r:260,c:4,type:'strobe'}];
-for(const b of shots){
+// Which shells are on screen during each whole second, so a frame only looks at a handful.
+const buckets=Array.from({length:loopSeconds},()=>[]);
+show.forEach((b,i)=>{for(let k=Math.max(0,Math.floor(b.t-LAUNCH));k<=Math.min(loopSeconds-1,Math.floor(b.t+LINGER));k++)buckets[k].push(i);});
+// Sparks are built when a shell first appears, from a seed of its own, and dropped once it is gone.
+const cache=new Map();
+function sparks(i){
+if(cache.has(i))return cache.get(i);
+const b=show[i];let seed=(i*2654435761+97)>>>0;const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 const ty=b.type, willow=ty==='willow', kamuro=ty==='kamuro', palm=ty==='palm', leaves=ty==='leaves', dahlia=ty==='dahlia', horse=ty==='horsetail', saturn=ty==='saturn';
-const n=ty==='ring'?170:willow?230:kamuro?210:palm?9:leaves?22:dahlia?80:horse?130:saturn?280:270;
-b.k=willow?.8:kamuro?.7:palm?.9:horse?1.6:1.1;
+const n=willow?230:kamuro?210:palm?9:leaves?22:dahlia?80:horse?130:saturn?280:270;
+const k=willow?.8:kamuro?.7:palm?.9:horse?1.6:1.1;
 // Front/back sparks of a sphere project toward the center, so a peony fills in instead of reading as a hoop.
-b.p=Array.from({length:n},(_,i)=>{
+const p=Array.from({length:n},(_,i)=>{
 // Saturn: the first 130 sparks make the ring, the rest a smaller sphere.
-const band=saturn&&i<130, ring=ty==='ring'||band;
+const band=saturn&&i<130, ring=band;
 const angle=(band?i/130:i/n)*Math.PI*2+rnd()*.06, depth=rnd()*2-1, ember=!ring&&!palm&&!leaves&&!dahlia&&!horse&&!saturn&&i%4===0, inner=ty==='pistil'&&i%4===1;
 let ux=Math.cos(angle),uy=Math.sin(angle),v;
 if(ring){v=.95+rnd()*.1;uy*=b.tilt;const cr=Math.cos(b.rot),sr=Math.sin(b.rot);[ux,uy]=[ux*cr-uy*sr,ux*sr+uy*cr];}
@@ -62,7 +97,7 @@ thick:willow?.5+rnd()*.9:dahlia?2.2+rnd()*1.1:horse?.7+rnd()*.7:kamuro?.45+rnd()
 gravity:willow?40+rnd()*12:dahlia?16+rnd()*8:horse?70+rnd()*20:kamuro?30+rnd()*10:palm?34+rnd()*8:leaves?5+rnd()*5:ember?10+rnd()*10:22+rnd()*14,
 tail:willow||kamuro?.35+rnd()*.25:horse?.45+rnd()*.25:dahlia?.1+rnd()*.06:palm?.5+rnd()*.2:leaves?.14+rnd()*.06:.12+rnd()*.15,
 sway:leaves?14+rnd()*12:0};});
-b.end=Math.max(...b.p.map(q=>q.life));}
+const sp={k,p};cache.set(i,sp);return sp;}
 const lights=Array.from({length:46},()=>({x:rnd()*W,y:horizon-3-rnd()*6,a:.25+rnd()*.5,warm:rnd()<.75,phase:rnd()*6.28}));
 const hill=x=>horizon-30+Math.sin(x*.0042+1.3)*16+Math.sin(x*.011)*8, shore=x=>horizon-16+Math.sin(x*.019)*4+Math.sin(x*.043)*3;
 function line(g,x,y,px,py,color,alpha,width){g.strokeStyle=`rgba(${color},${Math.max(0,alpha)})`;g.lineWidth=width;g.beginPath();g.moveTo(px,py);g.lineTo(x,y);g.stroke();}
@@ -71,33 +106,34 @@ function renderAt(ctx,t){
 const bg=s.createLinearGradient(0,0,0,horizon);bg.addColorStop(0,'#020613');bg.addColorStop(.6,'#081326');bg.addColorStop(1,'#1a2438');s.fillStyle=bg;s.fillRect(0,0,W,horizon);
 for(const st of stars){s.fillStyle=`rgba(208,224,255,${st.a*(.75+.25*Math.sin(t*K+st.phase))})`;s.beginPath();s.arc(st.x,st.y,st.r,0,7);s.fill();}
 glow(s,moon.x,moon.y,70,'157,188,235',.09);s.fillStyle='#d2dbea';s.beginPath();s.arc(moon.x,moon.y,19,0,7);s.fill();s.fillStyle='#040b19';s.beginPath();s.arc(moon.x+9,moon.y-6,18,0,7);s.fill();
-// Fireworks fade over the last 0.8 s so the loop restarts from a dark sky.
-const A=t>11.2?Math.max(0,(12-t)/.8):1;
+const active=buckets[Math.min(loopSeconds-1,Math.floor(t))];
+for(const i of cache.keys())if(!active.includes(i))cache.delete(i);
 s.fillStyle='#0b1323';s.beginPath();s.moveTo(0,horizon);for(let x=0;x<=W;x+=24)s.lineTo(x,hill(x));s.lineTo(W,horizon);s.fill();
 // Smoke left by each shell drifts with the wind and thins out.
-for(const b of shots){const age=t-b.t;if(age<.3||age>8)continue;const m=Math.min(1,(age-.3)/1.2)*Math.exp(-age/4)*A;
+for(const i of active){const b=show[i],age=t-b.t;if(age<.3||age>LINGER)continue;const m=Math.min(1,(age-.3)/1.2)*Math.exp(-age/4);
 glow(s,b.x+age*14,b.y+10-age*3,b.r*(.55+age*.12),'92,104,128',.05*m);}
 s.globalCompositeOperation='lighter';
-for(const b of shots){let age=t-b.t;const c=colors[b.c];if(age<-.95||age>b.end)continue;
-if(age<0){const u=(age+.95)/.95, pos=v=>{const e=1-(1-v)*(1-v);return [b.x-45*(1-e)+Math.sin(v*17+b.x)*3,horizon-5+(b.y-horizon+5)*e];};
-for(let k=8;k>=1;k--){const v=u-k*.03;if(v<0)continue;const [tx,ty]=pos(v);s.fillStyle=`rgba(${c},${.55*(1-k/9)*A})`;s.fillRect(tx-1,ty-1,2,2);}
-const [x,y]=pos(u),[px,py]=pos(Math.max(0,u-.06));line(s,x,y,px,py,'255,240,215',.85*A,1.6);glow(s,x,y,14,c,.6*A);continue;}
-glow(s,b.x,b.y,b.r*1.3,c,.05*Math.exp(-age*1.3)*A);glow(s,b.x+age*18,b.y-12,100+age*60,c,.015*Math.exp(-age*.7)*A);
-if(age<.25)glow(s,b.x,b.y,b.r*.3,c,.5*Math.pow(1-age/.25,2)*A);
-glow(s,b.x+age*8,b.y+age*age*14,38+age*14,c,.12*Math.exp(-age*2.5)*A);
+for(const i of active){const b=show[i],age=t-b.t,c=colors[b.c];if(age<-LAUNCH||age>6)continue;
+if(age<0){const u=(age+LAUNCH)/LAUNCH, pos=v=>{const e=1-(1-v)*(1-v);return [b.x-45*(1-e)+Math.sin(v*17+b.x)*3,horizon-5+(b.y-horizon+5)*e];};
+for(let k=8;k>=1;k--){const v=u-k*.03;if(v<0)continue;const [tx,ty]=pos(v);s.fillStyle=`rgba(${c},${.55*(1-k/9)})`;s.fillRect(tx-1,ty-1,2,2);}
+const [x,y]=pos(u),[px,py]=pos(Math.max(0,u-.06));line(s,x,y,px,py,'255,240,215',.85,1.6);glow(s,x,y,14,c,.6);continue;}
+const {k,p}=sparks(i);
+glow(s,b.x,b.y,b.r*1.3,c,.05*Math.exp(-age*1.3));glow(s,b.x+age*18,b.y-12,100+age*60,c,.015*Math.exp(-age*.7));
+if(age<.25)glow(s,b.x,b.y,b.r*.3,c,.5*Math.pow(1-age/.25,2));
+glow(s,b.x+age*8,b.y+age*age*14,38+age*14,c,.12*Math.exp(-age*2.5));
 const ty=b.type, strobe=ty==='strobe', kamuro=ty==='kamuro', palm=ty==='palm', leaves=ty==='leaves', change=ty==='change';
 const bend=ty==='willow'||kamuro||palm||ty==='horsetail';
 // Spark position at a given age: spread, wind, gravity, and for leaves a slow side-to-side sway.
-const at=(q,tt)=>{const e=(1-Math.exp(-tt*b.k))*b.r;let x=b.x+q.ux*e+tt*8;const y=b.y+q.uy*e+tt*tt*q.gravity;
+const at=(q,tt)=>{const e=(1-Math.exp(-tt*k))*b.r;let x=b.x+q.ux*e+tt*8;const y=b.y+q.uy*e+tt*tt*q.gravity;
 if(leaves)x+=Math.sin(tt*2.2+q.phase)*q.sway*Math.min(1,tt);return [x,y];};
-for(const q of b.p){if(age>q.life)continue;const life=Math.max(0,1-age/q.life);
+for(const q of p){if(age>q.life)continue;const life=Math.max(0,1-age/q.life);
 let col=q.inner?colors[b.c2]:c;
 if(change){// Each spark turns colour around 0.9 s, a little before or after its neighbours.
 const f=Math.min(1,Math.max(0,(age-.75-q.phase*.05)/.5)),m=f*f*(3-2*f),c0=rgb[b.c],c1=rgb[b.c2];
 col=c0.map((v,j)=>Math.round(v+(c1[j]-v)*m)).join(',');}
 const tail=bend?q.tail+age*.09:(q.tail+Math.min(age,1)*.09)*(.35+.65*life), old=Math.max(0,age-tail);
 const [x,y]=at(q,age),[px,py]=at(q,old);
-let a=(bend?.8*Math.pow(life,.45):leaves?Math.pow(life,.5)*(.85+.15*Math.sin(age*3+q.phase)):Math.pow(life,.7)*(.65+.35*Math.sin(age*18+q.phase)**2))*A;
+let a=(bend?.8*Math.pow(life,.45):leaves?Math.pow(life,.5)*(.85+.15*Math.sin(age*3+q.phase)):Math.pow(life,.7)*(.65+.35*Math.sin(age*18+q.phase)**2));
 const lit=strobe&&age>.7&&Math.sin(age*31+q.phase*9)>.35;
 if(strobe&&age>.7&&!lit)a*=.08;
 // The ring and the horsetail pack many sparks into a small area, so each spark is dimmer.
@@ -136,7 +172,7 @@ const vignette=ctx.createRadialGradient(960,430,320,960,440,1120);vignette.addCo
 
   return (ctx, phase) => {
     const u = ((phase % 1) + 1) % 1;
-    renderAt(ctx, (u * loopSeconds) % showSeconds);
+    renderAt(ctx, u * loopSeconds);
   };
 }
 
@@ -144,6 +180,8 @@ module.exports = {
   title: '물 위로 터지는 불꽃',
   slug: 'fireworks-over-still-water',
   sound: 'fireworks',
-  posterPhase: 10.4 / 24,
+  // The poster catches the first finale just as its shells open.
+  posterPhase: (show.find(b => b.finale).t + 1.1) / loopSeconds,
+  show,
   createScene,
 };

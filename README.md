@@ -30,4 +30,4 @@ npm install
 python3 build_preview.py
 ```
 
-생성된 `my-dawn-preview.html`을 브라우저에서 열면 됩니다. 환경음을 바꾸려면 `ambience.py`를 편집하고 NumPy가 설치된 Python에서 `python3 build_audio.py`로 음원을 다시 생성한 뒤 미리보기를 다시 만들면 됩니다.
+생성된 `my-dawn-preview.html`을 브라우저에서 열면 됩니다. 환경음을 바꾸려면 `ambience.py`를 편집하고 NumPy가 설치된 Python에서 `python3 build_audio.py`로 음원을 다시 생성한 뒤 미리보기를 다시 만들면 됩니다. 불꽃 장면(10)은 24초 루프가 아니라 30분 동안 반복 없이 이어지는 쇼라서, 소리도 `sources/10.cjs`의 불꽃 일정을 읽어 30분짜리로 만들고 ffmpeg로 `assets/audio/fireworks.m4a`에 압축합니다.
