@@ -50,7 +50,8 @@ function options(argv) {
   }
   if (named.crf > 51) throw new Error('--crf goes from 0 (lossless) to 51');
   if (named.jobs > CORES) throw new Error(`--jobs is at most ${CORES} (one per processor core)`);
-  named.jobs ??= Math.min(6, CORES);
+  // Each slice is a Chrome and a 4K x264 encoder, about 3 GB together; the default leaves room for the rest.
+  named.jobs ??= Math.max(1, Math.min(6, CORES, Math.floor(os.totalmem() / 2 ** 30 / 3 - 1)));
   if (rest.length !== 1) throw new Error('Usage: node tools/export.cjs <scene> [--hours 8] [--extra 0] [--fps 30] [--jobs 6] [--crf 18] [--preset medium] [--frames N]');
   if (Math.round((named.hours * 3600 + named.extra) * named.fps) < 1) throw new Error('The video needs at least one frame: give --hours or --extra');
   return { scene: rest[0], ...named };
@@ -146,7 +147,8 @@ async function renderLoop(o, page, total, perLoop, out) {
     return { j, from, to, next: from, file, encoder, finished };
   });
 
-  let done = 0, lastFrame = Date.now();
+  let done = 0;
+  for (const s of slices) s.last = Date.now();
   const started = Date.now();
   let reported = started;
   const server = http.createServer((request, response) => {
@@ -180,7 +182,7 @@ async function renderLoop(o, page, total, perLoop, out) {
       }
       slice.next++;
       done++;
-      const now = lastFrame = Date.now();
+      const now = slice.last = Date.now();
       if (now - reported > 15000 || done === total) {
         reported = now;
         const rate = done / ((now - started) / 1000);
@@ -192,7 +194,9 @@ async function renderLoop(o, page, total, perLoop, out) {
     });
   });
   const watchdog = setInterval(() => {
-    if (Date.now() - lastFrame > STALL_MS) fail(new Error(`No frame for ${STALL_MS / 1000} s: a render page stalled or crashed`));
+    for (const s of slices) {
+      if (s.next < s.to && Date.now() - s.last > STALL_MS) fail(new Error(`Slice ${s.j}: no frame for ${STALL_MS / 1000} s (at frame ${s.next}): its render page stalled or crashed`));
+    }
   }, 5000);
   server.listen(0, '127.0.0.1', () => {
     const port = server.address().port;
@@ -234,32 +238,47 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch (error) 
 // A lock's owner is only an export if that process still runs this tool: after a crash and a restart its
 // number may belong to anything else.
 // If ps cannot answer, the process is taken to be an export: better to refuse than to run twice.
-function exporting(pid) {
+function exporting(pid, scene) {
   if (!alive(pid)) return false;
   const ps = spawnSync('/bin/ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
   if (ps.error || (ps.status !== 0 && ps.status !== 1)) return true;
-  return /export\.cjs/.test(ps.stdout || '');
+  // node running this tool for this scene (not an editor with the file open, nor another scene's export)
+  const words = (ps.stdout || '').trim().split(/\s+/), at = words.findIndex(w => /(^|\/)export\.cjs$/.test(w));
+  return at > 0 && /(^|\/)node$/.test(words[0]) && (scene === null || words.slice(at + 1).includes(scene));
 }
 function readLock(lock) {
   try { return Number(fs.readFileSync(lock, 'utf8').trim()) || null; } catch { return null; }
 }
-// The lock is read, judged and written only while holding a gate file, created exclusively and removed at
-// once, so two exports starting together can never both take it. A gate left by an export killed in that
-// instant is cleared after a few seconds.
+// The lock is read, judged and written only while holding a gate file, created exclusively, holding the
+// holder's process id, and removed at once, so two exports starting together can never both take it. A gate
+// whose holder has died (killed in that instant) is moved aside and checked: if what was moved is a live
+// export's gate after all, it is put back.
 const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-function lockScene(dir) {
+function lockScene(dir, scene) {
   const lock = path.join(dir, '.export.lock'), gate = lock + '.gate';
   for (let attempt = 0; attempt < 200; attempt++) {
     let fd;
     try { fd = fs.openSync(gate, 'wx'); } catch (error) {
       if (error.code !== 'EEXIST') throw error;
-      try { if (Date.now() - fs.statSync(gate).mtimeMs > 5000) fs.rmSync(gate, { force: true }); } catch {}
+      const holder = readLock(gate);
+      let age = 0;
+      try { age = Math.abs(Date.now() - fs.statSync(gate).mtimeMs); } catch {}
+      if (holder ? !exporting(holder, null) : age > 5000) {
+        const aside = `${gate}.stale-${process.pid}`;
+        try {
+          fs.renameSync(gate, aside);
+          const moved = readLock(aside);
+          if (moved && moved !== holder && alive(moved)) fs.linkSync(aside, gate);
+        } catch {}
+        fs.rmSync(aside, { force: true });
+      }
       pause(50);
       continue;
     }
     try {
+      fs.writeSync(fd, String(process.pid));
       const owner = fs.existsSync(lock) ? readLock(lock) : null;
-      if (owner && owner !== process.pid && exporting(owner)) {
+      if (owner && owner !== process.pid && exporting(owner, scene)) {
         throw new Error(`Scene already being exported by process ${owner} (if it is not, delete ${path.relative(ROOT, lock)})`);
       }
       fs.writeFileSync(lock, String(process.pid));
@@ -267,10 +286,10 @@ function lockScene(dir) {
       return;
     } finally {
       fs.closeSync(fd);
-      fs.rmSync(gate, { force: true });
+      if (readLock(gate) === process.pid) fs.rmSync(gate, { force: true });
     }
   }
-  throw new Error('Could not take the export lock ' + lock);
+  throw new Error(`Could not take the export lock ${path.relative(ROOT, lock)}: if no export is running, delete ${path.relative(ROOT, gate)}`);
 }
 
 // Scratch folders of exports that were killed outright (and so could not clean up) are removed.
@@ -278,7 +297,7 @@ function clearOldScratch() {
   for (const name of fs.readdirSync(os.tmpdir())) {
     if (!name.startsWith('my-dawn-export-')) continue;
     const folder = path.join(os.tmpdir(), name), owner = readLock(path.join(folder, 'owner'));
-    if (owner && exporting(owner)) continue;
+    if (owner && alive(owner) && exporting(owner, null)) continue;
     let age = Infinity;
     try { age = Date.now() - fs.statSync(folder).mtimeMs; } catch {}
     if (owner || age > 3600000) fs.rmSync(folder, { recursive: true, force: true });
@@ -297,7 +316,7 @@ async function main() {
   catch { throw new Error(`Chrome not found at ${CHROME} (set CHROME to the program inside the .app, …/Contents/MacOS/Google Chrome)`); }
   const dir = path.join(ROOT, 'renders', o.scene);
   fs.mkdirSync(dir, { recursive: true });
-  lockScene(dir);
+  lockScene(dir, o.scene);
   // Unfinished files of an export that was killed outright; with the lock held, nothing else writes them.
   for (const name of fs.readdirSync(dir)) if (/\.partial\.\w+$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
 

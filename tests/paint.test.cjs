@@ -232,14 +232,14 @@ test('quantizePixels dithers by grid position only, so repeated frames are ident
 });
 
 // A canvas that records, per call: which canvas it was made on (its size and a serial number), the call, its
-// arguments and the context's imageSmoothingEnabled, compositing, alpha and fill at that moment. save and
+// arguments and the context's imageSmoothingEnabled, compositing, alpha, fill, filter and transform at that moment. save and
 // restore keep a stack of that state, as a real context does.
 function recordingCanvas() {
   const log = [];
   let serial = 0;
   const make = (w, h) => {
     const canvas = { width: w, height: h, id: serial++ };
-    let state = { imageSmoothingEnabled: true, globalCompositeOperation: 'source-over', globalAlpha: 1, fillStyle: '#000', lineCap: 'butt' };
+    let state = { imageSmoothingEnabled: true, globalCompositeOperation: 'source-over', globalAlpha: 1, fillStyle: '#000', lineCap: 'butt', filter: 'none', transform: 'identity' };
     const stack = [];
     const ctx = new Proxy({ canvas }, {
       get(t, k) {
@@ -247,10 +247,14 @@ function recordingCanvas() {
         if (k in state) return state[k];
         if (k === 'save') return () => stack.push({ ...state });
         if (k === 'restore') return () => { if (stack.length) state = stack.pop(); };
+        if (k === 'setTransform' || k === 'translate' || k === 'scale' || k === 'rotate' || k === 'transform') {
+          return (...args) => { state.transform = k === 'setTransform' && args.join() === '1,0,0,1,0,0' ? 'identity' : 'moved'; log.push({ on: [w, h], id: canvas.id, call: k, args }); };
+        }
         if (k === 'createLinearGradient' || k === 'createRadialGradient') return () => ({ addColorStop() {} });
         if (k === 'getImageData') return (x, y, gw, gh) => { log.push({ on: [w, h], id: canvas.id, call: k, args: [x, y, gw, gh] }); return { width: gw, height: gh, data: new Uint8ClampedArray(gw * gh * 4) }; };
         return (...args) => log.push({ on: [w, h], id: canvas.id, call: k, args: args.map(a => (a && a.width ? [a.width, a.height] : a)),
-          smoothing: state.imageSmoothingEnabled, op: state.globalCompositeOperation, alpha: state.globalAlpha, fill: state.fillStyle });
+          smoothing: state.imageSmoothingEnabled, op: state.globalCompositeOperation, alpha: state.globalAlpha, fill: state.fillStyle,
+          filter: state.filter, transform: state.transform });
       },
       set(t, k, v) { state[k] = v; return true; },
     });
@@ -278,6 +282,9 @@ test('every frame starts from an opaque black fill, so it does not depend on the
   const main = make(1920, 1080).getContext('2d');
   const frame = paint.finished(() => () => {})(make);
   for (const phase of [.3, .4]) {
+    // whatever the caller left on the context, the fill covers the whole canvas
+    main.translate(10, 0);
+    main.filter = 'blur(2px)';
     log.length = 0;
     frame(main, phase);
     const first = log.find(e => e.id === 0 && e.call !== 'setTransform');
@@ -287,7 +294,17 @@ test('every frame starts from an opaque black fill, so it does not depend on the
     assert.strictEqual(first.op, 'source-over');
     assert.strictEqual(first.alpha, 1);
     assert.strictEqual(first.fill, '#000');
+    assert.strictEqual(first.filter, 'none');
+    assert.strictEqual(first.transform, 'identity', 'the whole canvas is covered, whatever transform the caller left');
   }
+});
+
+test('a finished frame leaves the context as it found it', () => {
+  const { make } = recordingCanvas();
+  const main = make(1920, 1080).getContext('2d');
+  const before = { smoothing: main.imageSmoothingEnabled, op: main.globalCompositeOperation, alpha: main.globalAlpha, filter: main.filter, transform: main.transform };
+  paint.finished(() => () => {})(make)(main, .3);
+  assert.deepStrictEqual({ smoothing: main.imageSmoothingEnabled, op: main.globalCompositeOperation, alpha: main.globalAlpha, filter: main.filter, transform: main.transform }, before);
 });
 
 test('the finish\'s scratch canvases (lens blur, edges, threshold, the three blooms) replace their last copies', () => {

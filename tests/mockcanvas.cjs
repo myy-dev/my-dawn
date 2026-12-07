@@ -49,6 +49,14 @@ function frame(painter, phase) {
   return out;
 }
 
+// Draw one frame on a given context (so state could carry over between frames) and return the log.
+function frameOn(painter, ctx, phase) {
+  LOG = []; token = 1e6;
+  painter(ctx, phase);
+  const out = LOG; LOG = null;
+  return out;
+}
+
 // The largest numeric difference between two logs (Infinity if they differ in shape).
 function difference(a, b) {
   if (a.length !== b.length) return Infinity;
@@ -71,4 +79,4 @@ function build(sceneModule) {
   return out;
 }
 
-module.exports = { createCanvas, frame, build, difference };
+module.exports = { createCanvas, frame, frameOn, build, difference };

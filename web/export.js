@@ -1,5 +1,6 @@
-// Render page for tools/export.cjs: draws frames [from, to) of one scene, exactly as the player draws
-// them, and posts each frame's raw RGBA pixels back in order. The query string sets job, scene, fps, from, to
+// Render page for tools/export.cjs: draws frames [from, to) of one scene with the same code the player
+// runs, and posts each frame's raw RGBA pixels back in order. (Chrome draws these canvases on the CPU and the
+// player's on the GPU, so the pixel-art dither can differ by a tone step here and there; the picture is the same.) The query string sets job, scene, fps, from, to
 // and loop (frames per loop).
 (async () => {
   const query = new URLSearchParams(location.search);

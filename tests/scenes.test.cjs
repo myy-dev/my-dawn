@@ -6,7 +6,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { createCanvas, frame, build, difference } = require('./mockcanvas.cjs');
+const { createCanvas, frame, frameOn, build, difference } = require('./mockcanvas.cjs');
 
 const scene = id => require(path.join(__dirname, '..', 'sources', id + '.cjs'));
 
@@ -157,3 +157,20 @@ for (const id of ['44', '45', '46', '98']) {
       'the same picture is drawn sharp, first, on the same canvas');
   });
 }
+
+// Every finished frame depends only on its phase: drawn on the same canvas after other frames, a used
+// instance makes exactly the calls a fresh one makes (no state carried in the scene, the finish or the canvas).
+const ids = require('../timeline.json').scenes.map(e => e.id);
+test('every scene, finished, draws a frame the same after other frames as a fresh instance does', () => {
+  const changed = [];
+  for (const id of ids) {
+    const finishedScene = paint.finished(scene(id).createScene);
+    const ctx = createCanvas(1920, 1080).getContext('2d');
+    const used = finishedScene(createCanvas);
+    for (const p of [.1, .55, .9]) frameOn(used, ctx, p);
+    const again = frameOn(used, ctx, .37);
+    const fresh = frameOn(finishedScene(createCanvas), createCanvas(1920, 1080).getContext('2d'), .37);
+    if (difference(again, fresh) !== 0) changed.push(id);
+  }
+  assert.deepStrictEqual(changed, []);
+});
