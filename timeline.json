@@ -1,4 +1,5 @@
 {
+  "loopSeconds": 24,
   "scenes": [
     {
       "id": "01",

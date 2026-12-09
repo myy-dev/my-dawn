@@ -10,11 +10,10 @@ import wave
 
 import numpy as np
 
-from ambience import RATE, render
+from ambience import LOOP_SECONDS as AUDIO_SECONDS, RATE, render
 
 
 ROOT = Path(__file__).resolve().parent
-AUDIO_SECONDS = 24
 
 
 def write_wav(path, samples, rate):

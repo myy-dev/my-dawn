@@ -27,6 +27,7 @@ test('scene 35 draws the same on a second instance as on the first', () => {
 // Count projections of points at or behind the camera while a scene is built: such points land anywhere
 // and turn the polygons that use them into wedges across the frame.
 const paint = require('../lib/paint.cjs');
+const finish = require('../lib/finish.cjs');
 function behindCamera(id) {
   const original = paint.camera;
   let behind = 0;
@@ -164,7 +165,7 @@ const ids = require('../timeline.json').scenes.map(e => e.id);
 test('every scene, finished, draws a frame the same after other frames as a fresh instance does', () => {
   const changed = [];
   for (const id of ids) {
-    const finishedScene = paint.finished(scene(id).createScene);
+    const finishedScene = finish.finished(scene(id).createScene);
     const ctx = createCanvas(1920, 1080).getContext('2d');
     const used = finishedScene(createCanvas);
     for (const p of [.1, .55, .9]) frameOn(used, ctx, p);

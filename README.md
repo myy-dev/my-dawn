@@ -20,6 +20,7 @@
 | --- | --- |
 | `durationSeconds` | 총 재생 시간. 예를 들어 `3600`이면 한 시간, `null`이면 계속 반복합니다. |
 | `cycleSeconds` | 비나 물결 같은 화면 속 움직임이 한 바퀴 도는 시간입니다. |
+| `loopSeconds` | (맨 위, 모든 장면 공통) 짧게 반복되는 환경음 한 루프의 길이(24초)입니다. `ambience.py`, `build_audio.py`, `tools/export.cjs`가 모두 이 값을 읽습니다. |
 
 장면 100편은 모두 `sources/`에 있습니다. 장면 함수는 반복 주기의 진행도인 `phase`를 받아 한 프레임을 그립니다. 환경음은 `assets/audio/`의 음원(대부분 24초 WAV, 불꽃은 30분 m4a)을 반복하고 `assets/stills/`의 JPEG는 목록에서 사용합니다.
 
@@ -31,6 +32,21 @@ python3 build_preview.py
 ```
 
 생성된 `my-dawn-preview.html`을 브라우저에서 열면 됩니다. 환경음을 바꾸려면 `ambience.py`를 편집하고 NumPy가 설치된 Python에서 `python3 build_audio.py`로 음원을 다시 생성한 뒤 미리보기를 다시 만들면 됩니다. 불꽃 장면(10)은 24초 루프가 아니라 30분 동안 반복 없이 이어지는 쇼라서, 소리도 `sources/10.cjs`의 불꽃 일정을 읽어 30분짜리로 만들고 ffmpeg로 `assets/audio/fireworks.m4a`에 압축합니다.
+
+장면 파일이 함께 쓰는 코드는 `lib/`에 있습니다. `lib/paint.cjs`는 그리기 도구(노이즈, 별, 물결, 다각형 채우기 `fill`, 세로 그라데이션 `vertical`, 3D 점을 화면 좌표로 바꾸는 `screenOf` 등), `lib/stage.cjs`는 three.js 3D 무대, `lib/finish.cjs`는 모든 장면에 마지막으로 입히는 렌즈·번짐·비네트·픽셀 아트 처리입니다. `lib/`에 파일을 새로 만들면 `build_preview.py`의 `SHARED`에 등록해야 미리보기 페이지에서 불러올 수 있습니다.
+
+## 장면 검사
+
+`tools/labserver.py`로 저장소를 띄운 뒤(`python3 tools/labserver.py . 8766`), 만든 미리보기 페이지(`http://localhost:8766/my-dawn-preview.html`)의 브라우저 콘솔에서 `tools/lab.js`를 불러오면 `window.lab`에 검사 도구가 생깁니다. 결과 이미지는 `review/lab/`에 저장됩니다.
+
+```js
+const s = document.createElement('script'); s.src = '/tools/lab.js'; document.head.append(s);
+const report = await lab.audit(['10']);      // 오류, 루프 이음매, 느린 프레임, 매번 다르게 그려지는지 검사
+await lab.putJson(report, 'audit-10');
+await lab.stills(['10']);                     // 목록용 스틸 이미지
+```
+
+저장한 검사 결과는 `python3 tools/check_audit.py review/lab/audit-10.json`으로 확인합니다. 실패 항목이 있으면 0이 아닌 값으로 끝납니다.
 
 ## 영상 출력
 

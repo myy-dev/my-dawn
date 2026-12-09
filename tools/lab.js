@@ -7,7 +7,7 @@
   const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   const byId = id => scenes.find(s => s.id === id);
   const pick = ids => (ids ? ids.map(byId) : scenes);
-  const poster = e => e.scene.posterPhase ?? .28;
+  const poster = e => e.scene.posterPhase ?? sharedModules['../lib/paint.cjs'].POSTER_PHASE;
   const tick = () => new Promise(r => setTimeout(r, 0));
 
   async function put(canvas, name, quality = .9) {

@@ -33,7 +33,8 @@ def js(value):
 
 
 # Shared helpers that scene files load with require(); keys are the paths as written in the scene files.
-SHARED = {"../lib/paint.cjs": "lib/paint.cjs", "../lib/stage.cjs": "lib/stage.cjs"}
+# Every file in lib/ must be listed here, after the modules it requires, or the built page cannot load it.
+SHARED = {"../lib/paint.cjs": "lib/paint.cjs", "../lib/finish.cjs": "lib/finish.cjs", "../lib/stage.cjs": "lib/stage.cjs"}
 # three.js from npm, bundled for the browser by esbuild; the key is the path the shared modules require.
 THREE = "three/src/Three.js"
 
@@ -116,7 +117,7 @@ def build(output, export=False, only=None):
       const scene = baseScenes[entry.id];
       if (!scene || scene.sound !== entry.sound) throw new Error('Invalid scene: ' + entry.id);
       // Every scene ends with the shared finishing pass (lens, bloom, film base, vignette, pixel art).
-      const createScene = sharedModules['../lib/paint.cjs'].finished(scene.createScene, {{
+      const createScene = sharedModules['../lib/finish.cjs'].finished(scene.createScene, {{
         amount: entry.finish ?? 1,
       }});
       return {{ ...entry, scene: {{ ...scene, createScene }} }};

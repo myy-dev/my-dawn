@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const paint = require('../lib/paint.cjs');
+const finish = require('../lib/finish.cjs');
 
 const square = [[0, 0], [100, 0], [100, 60], [0, 60]];
 
@@ -204,28 +205,28 @@ test('quantizePixels keeps every channel on the 12 tone steps and leaves alpha a
   const w = 8, h = 8, data = new Uint8ClampedArray(w * h * 4);
   for (let i = 0; i < data.length; i++) data[i] = (i * 37) % 256;
   for (let i = 3; i < data.length; i += 4) data[i] = 255;
-  paint.quantizePixels(data, w, h);
+  finish.quantizePixels(data, w, h);
   const steps = new Set(Array.from({ length: 12 }, (_, k) => Math.round(Math.pow(k / 11, 2) * 255)));
   for (let i = 0; i < data.length; i++) assert.ok(i % 4 === 3 ? data[i] === 255 : steps.has(data[i]), `index ${i} = ${data[i]}`);
 });
 
 test('quantizePixels keeps pure black and pure white', () => {
   const data = new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
-  paint.quantizePixels(data, 2, 2);
+  finish.quantizePixels(data, 2, 2);
   assert.deepStrictEqual(Array.from(data), [0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
 });
 
 test('quantizePixels keeps several steps in a dark night-sky ramp', () => {
   const w = 64, data = new Uint8ClampedArray(w * 4);
   for (let x = 0; x < w; x++) { data[x * 4] = data[x * 4 + 1] = data[x * 4 + 2] = Math.round(x / (w - 1) * 40); data[x * 4 + 3] = 255; }
-  paint.quantizePixels(data, w, 1);
+  finish.quantizePixels(data, w, 1);
   assert.ok(new Set(Array.from(data).filter((_, i) => i % 4 === 0)).size >= 3);
 });
 
 test('quantizePixels dithers by grid position only, so repeated frames are identical', () => {
   const make = () => { const d = new Uint8ClampedArray(16 * 16 * 4); for (let i = 0; i < d.length; i++) d[i] = i % 4 === 3 ? 255 : 90; return d; };
   const a = make(), b = make();
-  paint.quantizePixels(a, 16, 16); paint.quantizePixels(b, 16, 16);
+  finish.quantizePixels(a, 16, 16); finish.quantizePixels(b, 16, 16);
   assert.deepStrictEqual(a, b);
   // the 4x4 pattern repeats: pixel (x, y) equals pixel (x + 4, y + 4)
   for (let y = 0; y < 12; y++) for (let x = 0; x < 12; x++) assert.strictEqual(a[(y * 16 + x) * 4], a[((y + 4) * 16 + x + 4) * 4]);
@@ -267,7 +268,7 @@ function recordingCanvas() {
 test('the finish ends by turning the frame into 6px pixel art, with no film grain', () => {
   const { make, log } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
-  paint.finished(() => () => {})(make)(main, .3);
+  finish.finished(() => () => {})(make)(main, .3);
   const shrink = log.find(e => e.call === 'drawImage' && e.on[0] === 320 && e.on[1] === 180);
   assert.ok(shrink, 'the frame is drawn down into a 320x180 grid');
   assert.ok(log.some(e => e.call === 'getImageData' && e.on[0] === 320 && e.args.join() === '0,0,320,180'), 'the grid is read back for quantising');
@@ -280,7 +281,7 @@ test('the finish ends by turning the frame into 6px pixel art, with no film grai
 test('every frame starts from an opaque black fill, so it does not depend on the frames drawn before it', () => {
   const { make, log } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
-  const frame = paint.finished(() => () => {})(make);
+  const frame = finish.finished(() => () => {})(make);
   for (const phase of [.3, .4]) {
     // whatever the caller left on the context, the fill covers the whole canvas
     main.translate(10, 0);
@@ -303,14 +304,14 @@ test('a finished frame leaves the context as it found it', () => {
   const { make } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
   const before = { smoothing: main.imageSmoothingEnabled, op: main.globalCompositeOperation, alpha: main.globalAlpha, filter: main.filter, transform: main.transform };
-  paint.finished(() => () => {})(make)(main, .3);
+  finish.finished(() => () => {})(make)(main, .3);
   assert.deepStrictEqual({ smoothing: main.imageSmoothingEnabled, op: main.globalCompositeOperation, alpha: main.globalAlpha, filter: main.filter, transform: main.transform }, before);
 });
 
 test('the finish\'s scratch canvases (lens blur, edges, threshold, the three blooms) replace their last copies', () => {
   const { make, log } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
-  paint.finished(() => () => {})(make)(main, .3);
+  finish.finished(() => () => {})(make)(main, .3);
   const scratch = [...new Set(log.filter(e => e.id !== 0 && e.call === 'drawImage' && e.on[0] !== 320).map(e => e.id))];
   assert.strictEqual(scratch.length, 6, 'half, edges, small and three bloom canvases');
   for (const id of scratch) {
@@ -323,7 +324,7 @@ test('each frame is the black fill and then the scene, once', () => {
   const { make, log } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
   const phases = [];
-  const frame = paint.finished(() => (ctx, phase) => { phases.push(phase); ctx.strokeRect(1, 2, 3, 4); })(make);
+  const frame = finish.finished(() => (ctx, phase) => { phases.push(phase); ctx.strokeRect(1, 2, 3, 4); })(make);
   for (const phase of [.3, .4]) {
     log.length = 0;
     frame(main, phase);
@@ -338,9 +339,46 @@ test('drawing state a scene leaves behind does not carry over into the next fram
   const { make } = recordingCanvas();
   const main = make(1920, 1080).getContext('2d');
   const seen = [];
-  const frame = paint.finished(() => ctx => { seen.push([ctx.lineCap, ctx.globalAlpha]); ctx.lineCap = 'round'; ctx.globalAlpha = .5; })(make);
+  const frame = finish.finished(() => ctx => { seen.push([ctx.lineCap, ctx.globalAlpha]); ctx.lineCap = 'round'; ctx.globalAlpha = .5; })(make);
   frame(main, .3);
   frame(main, .4);
   assert.deepStrictEqual(seen, [['butt', 1], ['butt', 1]]);
   assert.strictEqual(main.lineCap, 'butt');
+});
+
+// ---- small helpers the scenes used to copy into their own files ----
+function fakeContext() {
+  const calls = [];
+  const ctx = {
+    calls,
+    beginPath: () => calls.push(['beginPath']),
+    moveTo: (x, y) => calls.push(['moveTo', x, y]),
+    lineTo: (x, y) => calls.push(['lineTo', x, y]),
+    closePath: () => calls.push(['closePath']),
+    fill: () => calls.push(['fill', ctx.fillStyle]),
+    createLinearGradient: (...a) => { calls.push(['linear', ...a]); return { addColorStop: (t, c) => calls.push(['stop', t, c]) }; },
+  };
+  return ctx;
+}
+
+test('fill traces the points and fills them with the given style', () => {
+  const ctx = fakeContext();
+  paint.fill(ctx, [[0, 0], [10, 0], [10, 5]], 'rgb(1,2,3)');
+  assert.deepStrictEqual(ctx.calls, [
+    ['beginPath'], ['moveTo', 0, 0], ['lineTo', 10, 0], ['lineTo', 10, 5], ['closePath'], ['fill', 'rgb(1,2,3)'],
+  ]);
+});
+
+test('vertical makes a top-to-bottom gradient with every stop in order', () => {
+  const ctx = fakeContext();
+  const g = paint.vertical(ctx, 100, 400, [[0, '#000'], [.5, '#444'], [1, '#fff']]);
+  assert.strictEqual(typeof g.addColorStop, 'function');
+  assert.deepStrictEqual(ctx.calls, [['linear', 0, 100, 0, 400], ['stop', 0, '#000'], ['stop', .5, '#444'], ['stop', 1, '#fff']]);
+});
+
+test('screenOf gives the 2D screen point of a camera projection, without depth', () => {
+  const cam = paint.camera({ x: 0, y: 1.6, z: 0, focal: 1200, cx: 960, cy: 540 });
+  const P = paint.screenOf(cam);
+  const full = cam.project([1, 2, 10]);
+  assert.deepStrictEqual(P([1, 2, 10]), [full[0], full[1]]);
 });

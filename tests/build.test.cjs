@@ -37,3 +37,22 @@ test('a failing esbuild run reports esbuild\'s own error', () => {
 test('package.json states the Node version that can require three', () => {
   assert.strictEqual(require('../package.json').engines.node, '>=22.12');
 });
+
+// Values that several tools must agree on live in one place each.
+const ROOT = path.join(__dirname, '..');
+const source = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
+
+test('the thumbnail moment comes from paint.POSTER_PHASE in both the lab stills and the export', () => {
+  assert.strictEqual(require('../lib/paint.cjs').POSTER_PHASE, .28);
+  for (const file of ['tools/lab.js', 'tools/export.cjs']) {
+    assert.match(source(file), /POSTER_PHASE/, file);
+    assert.doesNotMatch(source(file), /posterPhase \?\? \.\d/, file);
+  }
+});
+
+test('the length of a short sound loop is set once, in timeline.json', () => {
+  assert.strictEqual(require('../timeline.json').loopSeconds, 24);
+  assert.doesNotMatch(source('tools/export.cjs'), /Math\.max\(24/);
+  assert.doesNotMatch(source('build_audio.py'), /AUDIO_SECONDS = 24/);
+  assert.doesNotMatch(source('ambience.py'), /synthesize\("fireworks", 24|span = 24 \*/);
+});

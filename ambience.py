@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 
 RATE = 48_000
+# Length of a short looping sound, set once in timeline.json (build_audio.py and tools/export.cjs read it too).
+LOOP_SECONDS = json.loads((Path(__file__).resolve().parent / "timeline.json").read_text(encoding="utf-8"))["loopSeconds"]
 
 
 def synthesize(kind, seconds, raw=False):
@@ -204,11 +206,11 @@ def fireworks_show(seconds):
          str(Path(__file__).resolve().parent / "sources" / "10.cjs")],
         check=True, capture_output=True, text=True).stdout)
     schedule, climb = scene["show"], scene["climb"]
-    loop = synthesize("fireworks", 24, raw=True)[::2].astype(np.float32)
+    loop = synthesize("fireworks", LOOP_SECONDS, raw=True)[::2].astype(np.float32)
     count = round(seconds * rate)
     stereo = np.tile(loop, (int(np.ceil(count / len(loop))), 1))[:count]
     rng = np.random.default_rng(zlib.crc32(b"fireworks-show"))
-    span = 24 * rate
+    span = LOOP_SECONDS * rate
     frequency = np.fft.rfftfreq(span, 1 / rate)
 
     def texture(low, high, tilt):

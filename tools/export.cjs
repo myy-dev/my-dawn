@@ -21,6 +21,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 
 const ROOT = path.join(__dirname, '..');
+const { POSTER_PHASE } = require('../lib/paint.cjs');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const WIDTH = 1920, HEIGHT = 1080, FRAME_BYTES = WIDTH * HEIGHT * 4;
 const FADE_SECONDS = 2;  // the sound fades out over the last seconds of the long video
@@ -343,7 +344,7 @@ async function main() {
   // build_audio.py makes them (the longest loop of any scene with this sound).
   const sound = path.join(dir, 'sound.wav');
   const wav = path.join(ROOT, 'assets', 'audio', entry.sound + '.wav');
-  const soundSeconds = Math.max(24, ...timeline.scenes.filter(e => e.sound === entry.sound).map(e => e.cycleSeconds));
+  const soundSeconds = Math.max(timeline.loopSeconds, ...timeline.scenes.filter(e => e.sound === entry.sound).map(e => e.cycleSeconds));
   const soundPart = partial(sound);
   if (fs.existsSync(wav)) fs.copyFileSync(wav, soundPart);
   else await run('uv', ['run', '--no-project', '--with', 'numpy', 'python', 'ambience.py', entry.sound,
@@ -353,7 +354,7 @@ async function main() {
   // The moment the player's list shows (tools/lab.js makes the stills at the same phase), as a 1280x720
   // thumbnail. JPEG is BT.601 full range; the video is BT.709 limited range, so the colours are converted,
   // with exact rounding (without it the picture comes out about 2 levels darker).
-  const poster = ((scene.posterPhase ?? .28) % 1) * entry.cycleSeconds;
+  const poster = ((scene.posterPhase ?? POSTER_PHASE) % 1) * entry.cycleSeconds;
   const thumbnail = path.join(dir, 'thumbnail.jpg'), thumbPart = partial(thumbnail);
   await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-ss', poster.toFixed(3), '-i', cycle,
     '-frames:v', '1', '-vf', 'scale=1280:720:flags=area+accurate_rnd+full_chroma_int:out_color_matrix=bt601:out_range=pc',
